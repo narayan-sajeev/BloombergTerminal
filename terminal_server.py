@@ -1,34 +1,109 @@
 #!/usr/bin/env python3
 """
-terminal_server.py: real-data backend for market-terminal.html
+terminal_server.py: local data server for market-terminal.html
 
     python3 terminal_server.py            # opens http://127.0.0.1:8765 in your browser
 
-Standard library only. No API keys and no accounts. Sources:
-  * Prices, history, intraday:  Yahoo Finance v8 chart endpoint (unofficial; quotes may be delayed)
-  * Headlines:                  Yahoo Finance per-symbol RSS feed
-  * Treasury curve:             U.S. Treasury daily par yield curve (home.treasury.gov)
-  * Financial statements:       SEC EDGAR XBRL company facts (annual 10-K data)
-  * Option chains:              Cboe delayed-quote JSON used by cboe.com
+Standard library only (Python 3.9+). No API keys, no accounts.
 
-The browser cannot call these sites directly (they don't send CORS headers), so this
-script fetches them for the page and caches the results in memory.
+Sources
+  Prices, history, intraday, dividends   Yahoo Finance v8 chart endpoint (unofficial; may be delayed)
+  Symbol search, headlines               Yahoo Finance search endpoint, per-symbol RSS feed
+  S&P 500 constituents and weights       State Street SPY holdings (then iShares IVV, then Wikipedia + Yahoo caps)
+  Treasury curve                         U.S. Treasury daily par yield curve
+  Economic data                          FRED graph CSV downloads (St. Louis Fed)
+  Financials, filings, insider trades    SEC EDGAR (XBRL company facts, submissions, Form 4)
+  Option chains and Greeks               Cboe delayed quotes
+  Fund profiles, holdings, analyst        Yahoo Finance quoteSummary (anonymous session cookie + crumb,
+  ratings, estimates, ownership           the same token any visitor's browser receives)
 
-Optional environment variables:
-  TERMINAL_PORT=8765
-  SEC_USER_AGENT="Your Name your@email.com"   (SEC asks automated clients to identify themselves)
+Browsers can't call these sites directly (no CORS headers), so this script fetches them
+and serves the page. Results are cached in memory and on disk; when a source fails, the
+last good copy is served and marked stale.
+
+Environment variables
+  SEC_USER_AGENT="Your Name you@email.com"   SEC asks automated clients to identify themselves
+  TERMINAL_PORT=8765                         first port to try (the next 9 are tried if busy)
+  MT_HOME=~/.market-terminal                 where the disk cache lives
 """
-import csv, datetime, email.utils, gzip, html, io, json, math, os, re, sys, threading, time, webbrowser
-import urllib.error, urllib.parse, urllib.request
+import csv
+import datetime as dt
+import email.utils
+import gzip
+import hashlib
+import html
+import io
+import json
+import math
+import os
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+VERSION = 3
 PORT = int(os.environ.get("TERMINAL_PORT", "8765"))
-HERE = os.path.dirname(os.path.abspath(__file__))
-HTML_FILE = os.path.join(HERE, "market-terminal.html")
+HERE = Path(__file__).resolve().parent
+HTML_FILE = HERE / "market-terminal.html"
+HOME = Path(os.environ.get("MT_HOME", Path.home() / ".market-terminal"))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-SEC_UA = os.environ.get("SEC_USER_AGENT", "NoKeyTerminal/1.0 personal-research terminal-user@example.com")
+SEC_UA = os.environ.get("SEC_USER_AGENT", "").strip()  # resolved further in resolve_sec_ua()
+CONFIG_FILE = HOME / "config.json"
+
+
+def _git(key):
+    import subprocess
+    try:
+        return subprocess.run(["git", "config", "--global", key], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def resolve_sec_ua(interactive=True):
+    """SEC EDGAR requires a User-Agent with a name and email. Use, in order: SEC_USER_AGENT,
+    the saved setting, your git name and email, or ask once and save the answer."""
+    global SEC_UA
+    if SEC_UA:
+        return "environment"
+    try:
+        saved = json.loads(CONFIG_FILE.read_text()).get("sec_user_agent", "")
+    except (OSError, ValueError):
+        saved = ""
+    if saved:
+        SEC_UA = saved
+        return "saved setting"
+    name, email = _git("user.name"), _git("user.email")
+    if email and "@" in email and "noreply" not in email:
+        SEC_UA = f"{name or 'Personal use'} {email}"
+        return "git config"
+    if interactive and sys.stdin and sys.stdin.isatty():
+        print("\nSEC EDGAR (statements, filings, insider trades) asks for a name and email in each request.\n"
+              "It's only sent to sec.gov. Example: Jane Doe jane@example.com")
+        try:
+            ans = input("Your name and email (Enter to skip): ").strip()
+        except EOFError:
+            ans = ""
+        if "@" in ans:
+            SEC_UA = ans
+            try:
+                HOME.mkdir(parents=True, exist_ok=True)
+                cfg = {}
+                if CONFIG_FILE.exists():
+                    cfg = json.loads(CONFIG_FILE.read_text() or "{}")
+                cfg["sec_user_agent"] = ans
+                CONFIG_FILE.write_text(json.dumps(cfg, indent=2))
+            except (OSError, ValueError):
+                pass
+            return "saved setting"
+    return None
 SYM_RE = re.compile(r"^[\^A-Za-z0-9.\-=_]{1,15}$")
 POOL = ThreadPoolExecutor(max_workers=6)
 
@@ -38,34 +113,79 @@ def log(*a):
 
 
 class Upstream(Exception):
-    pass
+    """The source failed (network, rate limit, server error)."""
 
 
 class NotFound(Exception):
-    pass
+    """The source answered, but has no data for this request."""
 
 
+# --------------------------------------------------------------------------- cache
 class Cache:
-    def __init__(self):
-        self.d, self.lock = {}, threading.Lock()
+    """In-memory TTL cache backed by a JSON snapshot on disk.
 
-    def get(self, k, ttl):
-        with self.lock:
-            v = self.d.get(k)
-        return v[1] if v and time.time() - v[0] < ttl else None
+    A fresh in-memory value is returned directly. Otherwise the loader runs; on success the
+    value is stored in memory and on disk. If the loader raises Upstream, the last disk
+    snapshot is returned (any age) with "stale": true added, so the UI keeps working.
+    """
 
-    def set(self, k, val):
+    def __init__(self, root: Path):
+        self.mem, self.lock, self.root = {}, threading.Lock(), root / "cache"
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self.root = None
+
+    def _path(self, key):
+        return self.root / (hashlib.sha1(repr(key).encode()).hexdigest() + ".json") if self.root else None
+
+    def get(self, key, ttl, loader, disk=True):
         with self.lock:
-            self.d[k] = (time.time(), val)
+            hit = self.mem.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        p = self._path(key) if disk else None
+        if p and not hit and p.exists():  # warm start from disk if still fresh
+            try:
+                snap = json.loads(p.read_text())
+                if time.time() - snap["t"] < ttl:
+                    with self.lock:
+                        self.mem[key] = (snap["t"], snap["v"])
+                    return snap["v"]
+            except (OSError, ValueError, KeyError):
+                pass
+        try:
+            val = loader()
+        except Upstream as e:
+            if p and p.exists():
+                try:
+                    snap = json.loads(p.read_text())
+                    log(f"serving stale copy for {key[0]}: {e}")
+                    v = snap["v"]
+                    if isinstance(v, dict):
+                        v = {**v, "stale": True, "staleAsOf": snap["t"]}
+                    return v
+                except (OSError, ValueError, KeyError):
+                    pass
+            raise
+        with self.lock:
+            self.mem[key] = (time.time(), val)
+        if p:
+            try:
+                tmp = p.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"t": time.time(), "v": val}, separators=(",", ":")))
+                tmp.replace(p)
+            except OSError:
+                pass
         return val
 
 
-CACHE = Cache()
+CACHE = Cache(HOME)
 
 
-def cached(key, ttl, fn):
-    v = CACHE.get(key, ttl)
-    return v if v is not None else CACHE.set(key, fn())
+# --------------------------------------------------------------------------- http
+_SEC_LOCK = threading.Lock()
+_SEC_LAST = [0.0]
 
 
 def http_get(url, headers=None, timeout=20):
@@ -73,6 +193,12 @@ def http_get(url, headers=None, timeout=20):
     if headers:
         h.update(headers)
     host, last = urllib.parse.urlsplit(url).netloc, None
+    if host.endswith("sec.gov"):  # SEC fair-access limit is 10 requests/second
+        with _SEC_LOCK:
+            wait = 0.12 - (time.time() - _SEC_LAST[0])
+            if wait > 0:
+                time.sleep(wait)
+            _SEC_LAST[0] = time.time()
     for attempt in range(3):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
@@ -84,6 +210,9 @@ def http_get(url, headers=None, timeout=20):
             last = f"HTTP {e.code} from {host}"
             if e.code == 404:
                 raise NotFound(last)
+            if e.code == 403 and host.endswith("sec.gov"):
+                raise Upstream("SEC EDGAR refused the request (HTTP 403). It needs your name and email: "
+                               f"restart the server and enter them, or set SEC_USER_AGENT. Current: {sec_headers()['User-Agent']}")
             if e.code in (429, 500, 502, 503, 504):
                 time.sleep(1.5 * (attempt + 1))
                 continue
@@ -95,7 +224,10 @@ def http_get(url, headers=None, timeout=20):
 
 
 def get_json(url, headers=None, timeout=20):
-    return json.loads(http_get(url, headers, timeout).decode("utf-8"))
+    try:
+        return json.loads(http_get(url, headers, timeout).decode("utf-8"))
+    except ValueError as e:
+        raise Upstream(f"bad JSON from {urllib.parse.urlsplit(url).netloc}: {e}")
 
 
 def clean(o):
@@ -108,15 +240,39 @@ def clean(o):
     return o
 
 
-# ------------------------------------------------------------------ Yahoo
+def _num(v):
+    try:
+        if v is None:
+            return None
+        s = str(v).strip().replace(",", "")
+        return float(s) if s not in ("", ".", "-", "N/A", "NaN") else None
+    except ValueError:
+        return None
+
+
+def _d(s):
+    return dt.date.fromisoformat(s[:10])
+
+
+def _iso(epoch):
+    """Epoch seconds -> YYYY-MM-DD (UTC), or None."""
+    try:
+        return dt.datetime.fromtimestamp(int(epoch), dt.timezone.utc).strftime("%Y-%m-%d") if epoch is not None else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+# --------------------------------------------------------------------------- Yahoo
 YSEM = threading.Semaphore(4)
 
 
 def yahoo_chart(sym, rng, interval):
     q, err = urllib.parse.quote(sym, safe=""), None
+    # range=max silently downgrades daily/weekly bars to monthly, so full history is requested by date
+    span = f"period1=0&period2={int(time.time()) + 86400}" if rng == "max" else f"range={rng}"
     for host in ("query1", "query2"):
-        url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{q}"
-               f"?range={rng}&interval={interval}&includePrePost=false&events=div%2Csplit")
+        url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{q}?{span}&interval={interval}"
+               "&includePrePost=false&includeAdjustedClose=true&events=div%2Csplit")
         try:
             with YSEM:
                 j = get_json(url)
@@ -140,10 +296,13 @@ def _r(x):
 
 
 def to_bars(res, intraday=False):
+    """Yahoo chart result -> list of bars. Null closes are skipped; duplicate dates keep the last."""
     meta = res.get("meta") or {}
     off = meta.get("gmtoffset") or 0
     ts = res.get("timestamp") or []
-    q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+    ind = res.get("indicators") or {}
+    q = (ind.get("quote") or [{}])[0]
+    adj = ((ind.get("adjclose") or [{}])[0] or {}).get("adjclose") or []
     O, H, L, Cl, V = (q.get(k) or [] for k in ("open", "high", "low", "close", "volume"))
     at = lambda a, i: a[i] if i < len(a) else None
     out, seen = [], {}
@@ -154,11 +313,13 @@ def to_bars(res, intraday=False):
         o = at(O, i) if at(O, i) is not None else c
         hi = at(H, i) if at(H, i) is not None else max(o, c)
         lo = at(L, i) if at(L, i) is not None else min(o, c)
-        dt = datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc)
-        key = dt.strftime("%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d")
+        when = dt.datetime.fromtimestamp(t + off, dt.timezone.utc)
+        key = when.strftime("%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d")
         bar = {"t": key, "o": _r(o), "h": _r(max(hi, o, c)), "l": _r(min(lo, o, c)), "c": _r(c), "v": int(at(V, i) or 0)}
         if intraday:
-            bar["lbl"] = dt.strftime("%H:%M")
+            bar["lbl"] = when.strftime("%H:%M")
+        elif at(adj, i) is not None:
+            bar["ac"] = _r(at(adj, i))
         if key in seen:
             out[seen[key]] = bar
         else:
@@ -167,9 +328,20 @@ def to_bars(res, intraday=False):
     return out
 
 
+def to_events(res):
+    ev = res.get("events") or {}
+    off = (res.get("meta") or {}).get("gmtoffset") or 0
+    day = lambda t: dt.datetime.fromtimestamp(t + off, dt.timezone.utc).strftime("%Y-%m-%d")
+    div = sorted(({"t": day(v["date"]), "amt": v.get("amount")} for v in (ev.get("dividends") or {}).values()
+                  if v.get("date") and v.get("amount") is not None), key=lambda x: x["t"])
+    spl = sorted(({"t": day(v["date"]), "num": v.get("numerator"), "den": v.get("denominator")}
+                  for v in (ev.get("splits") or {}).values() if v.get("date")), key=lambda x: x["t"])
+    return {"div": div, "split": spl}
+
+
 def meta_out(m):
     t, off = m.get("regularMarketTime"), m.get("gmtoffset") or 0
-    date = datetime.datetime.fromtimestamp(t + off, datetime.timezone.utc).strftime("%Y-%m-%d") if t else None
+    date = dt.datetime.fromtimestamp(t + off, dt.timezone.utc).strftime("%Y-%m-%d") if t else None
     return {"name": m.get("longName") or m.get("shortName") or m.get("symbol"),
             "exch": m.get("fullExchangeName") or m.get("exchangeName"), "ccy": m.get("currency"),
             "type": m.get("instrumentType"), "price": m.get("regularMarketPrice"), "time": t, "date": date,
@@ -177,9 +349,9 @@ def meta_out(m):
             "volume": m.get("regularMarketVolume"), "tz": m.get("exchangeTimezoneName")}
 
 
-def history(sym):
+def history(sym, rng="10y"):
     def load():
-        res = yahoo_chart(sym, "10y", "1d")
+        res = yahoo_chart(sym, rng, "1d")
         bars, mo = to_bars(res), meta_out(res.get("meta") or {})
         if not bars:
             raise NotFound(f"No price history for {sym}")
@@ -191,9 +363,10 @@ def history(sym):
                 last["h"], last["l"] = max(last["h"], p), min(last["l"], p)
             elif mo["date"] > last["t"]:
                 bars.append({"t": mo["date"], "o": p, "h": mo["high"] or p, "l": mo["low"] or p, "c": p, "v": mo["volume"] or 0})
-        log(f"history {sym}: {len(bars)} bars {bars[0]['t']} -> {bars[-1]['t']}")
-        return {"sym": sym, "bars": bars, "meta": mo}
-    return cached(("hist", sym), 1800, load)
+        log(f"history {sym} {rng}: {len(bars)} bars {bars[0]['t']} -> {bars[-1]['t']}")
+        mo["first"] = _iso((res.get("meta") or {}).get("firstTradeDate"))
+        return {"sym": sym, "bars": bars, "meta": mo, "events": to_events(res)}
+    return CACHE.get(("hist", sym) if rng == "10y" else ("hist-full", sym, rng), 1800 if rng == "10y" else 6 * 3600, load)
 
 
 def one_quote(sym):
@@ -203,7 +376,7 @@ def one_quote(sym):
         today = next((b for b in reversed(bars) if b["t"] == mo["date"]), None)
         return {"price": mo["price"], "date": mo["date"], "time": mo["time"], "high": mo["high"],
                 "low": mo["low"], "volume": mo["volume"], "open": today["o"] if today else None}
-    return cached(("q", sym), 15, load)
+    return CACHE.get(("q", sym), 15, load, disk=False)
 
 
 def quotes(syms):
@@ -223,7 +396,7 @@ def intraday(sym, tf):
             bars = to_bars(yahoo_chart(sym, "5d", "30m"), True)
         else:
             bars = to_bars(yahoo_chart(sym, "1d", "5m"), True)
-            if len(bars) < 2:
+            if len(bars) < 2:  # before the open: show the last full session
                 bars = to_bars(yahoo_chart(sym, "5d", "5m"), True)
                 if bars:
                     d = bars[-1]["t"][:10]
@@ -231,13 +404,30 @@ def intraday(sym, tf):
         if not bars:
             raise NotFound(f"No intraday data for {sym}")
         return {"sym": sym, "tf": tf, "bars": bars}
-    return cached(("intra", sym, tf), 60, load)
+    return CACHE.get(("intra", sym, tf), 60, load, disk=False)
+
+
+def search(q):
+    def load():
+        url = "https://query2.finance.yahoo.com/v1/finance/search?" + urllib.parse.urlencode(
+            {"q": q, "quotesCount": 8, "newsCount": 0, "listsCount": 0, "enableFuzzyQuery": "false"})
+        j = get_json(url)
+        out = []
+        for x in j.get("quotes") or []:
+            if x.get("symbol"):
+                out.append({"sym": x["symbol"], "name": x.get("longname") or x.get("shortname") or "",
+                            "type": x.get("quoteType") or "", "exch": x.get("exchDisp") or x.get("exchange") or ""})
+        return {"q": q, "results": out}
+    return CACHE.get(("search", q), 3600, load, disk=False)
 
 
 def news(s):
     def load():
         url = "https://feeds.finance.yahoo.com/rss/2.0/headline?" + urllib.parse.urlencode({"s": s, "region": "US", "lang": "en-US"})
-        root = ET.fromstring(http_get(url))
+        try:
+            root = ET.fromstring(http_get(url))
+        except ET.ParseError as e:
+            raise Upstream(f"news feed unreadable: {e}")
         items = []
         for k, it in enumerate(root.iter("item")):
             title = html.unescape((it.findtext("title") or "").strip())
@@ -248,48 +438,250 @@ def news(s):
             pub = it.findtext("pubDate")
             try:
                 ts = email.utils.parsedate_to_datetime(pub).timestamp() * 1000 if pub else time.time() * 1000
-            except Exception:
+            except (TypeError, ValueError):
                 ts = time.time() * 1000
             src = (it.findtext("source") or "").strip()
             if not src and link:
-                src = urllib.parse.urlsplit(link).netloc.replace("www.", "").split(".")[0].upper()
-            items.append({"id": f"{s}-{k}-{int(ts)}", "ts": ts, "src": (src or "YAHOO")[:14].upper(),
+                src = urllib.parse.urlsplit(link).netloc.replace("www.", "").split(".")[0]
+            items.append({"id": f"{s}-{k}-{int(ts)}", "ts": ts, "src": (src or "Yahoo")[:14].upper(),
                           "head": title, "body": [desc] if desc else [], "link": link})
         items.sort(key=lambda x: -x["ts"])
         return {"s": s, "items": items[:40]}
-    return cached(("news", s), 300, load)
+    return CACHE.get(("news", s), 300, load, disk=False)
 
 
-# ------------------------------------------------------------------ Treasury
+# --------------------------------------------------------------------------- S&P 500 universe
+IVV_URL = ("https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf/1467271812596.ajax"
+           "?fileType=csv&fileName=IVV_holdings&dataType=fund")
+TICKER_FIX = {"BRKB": "BRK-B", "BFB": "BF-B", "BRK.B": "BRK-B", "BF.B": "BF-B"}
+
+
+def parse_ivv(text):
+    """iShares holdings CSV -> (as_of, [{sym, name, sector, weight}]) sorted by weight.
+
+    Share classes of one company (e.g. Alphabet A and C) are merged under the larger
+    class's ticker, so "top 10" means ten companies.
+    """
+    text = text.lstrip("\ufeff")
+    if text.lstrip()[:1] == "<":
+        raise Upstream("iShares returned a web page instead of the holdings file")
+    lines = text.splitlines()
+    as_of = None
+    for ln in lines[:15]:
+        if "holdings as of" in ln.lower():
+            m = re.search(r'([A-Za-z]{3})[a-z]* (\d{1,2}), (\d{4})', ln)
+            if m:
+                try:
+                    as_of = dt.datetime.strptime(f"{m.group(1)} {m.group(2)}, {m.group(3)}", "%b %d, %Y").date().isoformat()
+                except ValueError:
+                    pass
+    norm = lambda ln: ln.replace('"', "").replace("\ufeff", "").strip().lower()
+    start = next((i for i, ln in enumerate(lines) if norm(ln).startswith("ticker,") and "weight" in norm(ln)), None)
+    if start is None:
+        raise Upstream("IVV holdings file has an unexpected format (no Ticker/Weight header)")
+    reader = csv.DictReader(io.StringIO("\n".join(lines[start:])))
+    cols = {(c or "").strip().lower(): c for c in reader.fieldnames or []}
+    pick = lambda *names: next((cols[n] for n in cols if any(n.startswith(x) for x in names)), None)
+    c_t, c_n, c_s, c_a, c_w = pick("ticker"), pick("name"), pick("sector"), pick("asset class"), pick("weight")
+    recs = []
+    for row in reader:
+        if c_a and (row.get(c_a) or "").strip().lower() not in ("equity", ""):
+            continue
+        recs.append((row.get(c_t), row.get(c_n), row.get(c_s) if c_s else "", _num(row.get(c_w))))
+    return as_of, merge_holdings(recs, "IVV holdings file")
+
+
+SECTOR_FIX = {"communication": "Communication Services", "telecommunication services": "Communication Services",
+              "information technology": "Information Technology", "health care": "Health Care", "healthcare": "Health Care",
+              "consumer discretionary": "Consumer Discretionary", "consumer staples": "Consumer Staples",
+              "financials": "Financials", "industrials": "Industrials", "energy": "Energy", "utilities": "Utilities",
+              "real estate": "Real Estate", "materials": "Materials", "communication services": "Communication Services"}
+
+
+def merge_holdings(recs, what):
+    """(ticker, name, sector, weight%) rows -> companies sorted by weight. Share classes of one
+    company (Alphabet A and C) are merged under the larger class, so "top 10" means ten companies."""
+    groups = {}
+    for t, name, sector, w in recs:
+        t = (t or "").strip().upper()
+        if not t or w is None or not re.match(r"^[A-Z][A-Z0-9.\- /]{0,8}$", t) or t in ("-", "CASH", "USD"):
+            continue
+        name = (name or "").strip()
+        issuer = re.sub(r"[\s.,]+(CLASS|CL)\s+[A-Z]\b.*$", "", name.upper()).strip(" .,")
+        sec = (sector or "").strip()
+        g = groups.setdefault(issuer, {"sym": None, "name": name, "sector": SECTOR_FIX.get(sec.lower(), sec), "weight": 0.0, "_best": -1})
+        g["weight"] += w
+        if w > g["_best"]:
+            g["_best"], g["sym"] = w, TICKER_FIX.get(t, t.replace(".", "-").replace(" ", "-").replace("/", "-"))
+    out = sorted(({k: v for k, v in g.items() if k != "_best"} for g in groups.values()), key=lambda x: -x["weight"])
+    for g in out:
+        g["name"] = re.sub(r"[\s.,]+(Class|Cl|CLASS|CL)\s+[A-Z]\b.*$", "", g["name"]).strip()
+        if g["name"].isupper():
+            g["name"] = g["name"].title()
+        g["weight"] = round(g["weight"], 4)
+    if len(out) < 100:
+        raise Upstream(f"{what} looks incomplete ({len(out)} rows)")
+    return out
+
+
+# State Street's SPY holdings (same index), published daily as an Excel file.
+SPY_URL = "https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx"
+
+
+def xlsx_rows(data):
+    """First worksheet of an .xlsx file as lists of cell strings (standard library only)."""
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise Upstream("expected an Excel file but got something else")
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    shared = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(ns + "si"):
+            shared.append("".join(t.text or "" for t in si.iter(ns + "t")))
+    sheet = next((n for n in sorted(z.namelist()) if re.match(r"xl/worksheets/sheet\d+\.xml$", n)), None)
+    if not sheet:
+        raise Upstream("Excel file has no worksheet")
+    col = lambda ref: sum((ord(ch) - 64) * 26 ** i for i, ch in enumerate(reversed(re.match(r"[A-Z]+", ref).group())))
+    rows = []
+    for r in ET.fromstring(z.read(sheet)).iter(ns + "row"):
+        cells = {}
+        for c in r.iter(ns + "c"):
+            t, v = c.get("t"), c.find(ns + "v")
+            if t == "s" and v is not None:
+                val = shared[int(v.text)]
+            elif t == "inlineStr":
+                val = "".join(x.text or "" for x in c.iter(ns + "t"))
+            else:
+                val = v.text if v is not None else ""
+            cells[col(c.get("r", "A1"))] = val
+        if cells:
+            rows.append([cells.get(i, "") for i in range(1, max(cells) + 1)])
+    return rows
+
+
+def parse_spy_xlsx(data):
+    rows = xlsx_rows(data)
+    as_of = None
+    for r in rows[:8]:
+        line = " ".join(r)
+        m = re.search(r"(\d{1,2})-([A-Za-z]{3})-(\d{4})", line)
+        if "as of" in line.lower() and m:
+            try:
+                as_of = dt.datetime.strptime(m.group(0), "%d-%b-%Y").date().isoformat()
+            except ValueError:
+                pass
+    hi = next((i for i, r in enumerate(rows) if [x.strip().lower() for x in r[:2]] == ["name", "ticker"]), None)
+    if hi is None:
+        raise Upstream("SPY holdings file has an unexpected format")
+    hdr = [x.strip().lower() for x in rows[hi]]
+    ix = lambda k: next((i for i, h in enumerate(hdr) if h.startswith(k)), None)
+    i_n, i_t, i_w, i_s = ix("name"), ix("ticker"), ix("weight"), ix("sector")
+    get = lambda r, i: r[i] if i is not None and i < len(r) else ""
+    recs = [(get(r, i_t), get(r, i_n), get(r, i_s), _num(get(r, i_w))) for r in rows[hi + 1:]]
+    return as_of, merge_holdings(recs, "SPY holdings file")
+
+
+# Last resort: the constituent list on Wikipedia, weighted by Yahoo market caps.
+WIKI_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+
+
+def parse_wiki_constituents(text):
+    m = re.search(r'<table[^>]*id="constituents".*?</table>', text, re.S)
+    if not m:
+        raise Upstream("Wikipedia S&P 500 table not found")
+    out = []
+    for tr in re.findall(r"<tr.*?</tr>", m.group(0), re.S)[1:]:
+        cells = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        if len(cells) >= 3 and cells[0]:
+            out.append((cells[0].upper(), cells[1], cells[2]))
+    if len(out) < 400:
+        raise Upstream(f"Wikipedia S&P 500 table looks incomplete ({len(out)} rows)")
+    return out
+
+
+def universe_ivv():
+    if True:
+        raw = http_get(IVV_URL, {"Referer": "https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf",
+                                 "Accept": "text/csv,application/octet-stream,*/*"}).decode("utf-8-sig", "replace")
+        try:
+            as_of, rows = parse_ivv(raw)
+        except Upstream:
+            try:  # keep the file so the format change can be diagnosed
+                (HOME / "ivv_last_response.txt").write_text(raw[:200000])
+                log(f"saved the unparsed IVV file to {HOME / 'ivv_last_response.txt'} (first line: {raw.strip().splitlines()[0][:80] if raw.strip() else 'empty'})")
+            except OSError:
+                pass
+            raise
+        return {"asOf": as_of, "source": "iShares Core S&P 500 ETF (IVV) holdings", "holdings": rows}
+
+
+def universe_spy():
+    as_of, rows = parse_spy_xlsx(http_get(SPY_URL, {"Referer": "https://www.ssga.com/", "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*"}, 30))
+    return {"asOf": as_of, "source": "SPDR S&P 500 ETF (SPY) holdings, State Street", "holdings": rows}
+
+
+def universe_wiki():
+    cons = parse_wiki_constituents(http_get(WIKI_URL, timeout=30).decode("utf-8", "replace"))
+    syms = [TICKER_FIX.get(t, t.replace(".", "-")) for t, _, _ in cons]
+    caps = qx(syms)["quotes"]
+    recs = [(sym, name, sector, (caps.get(sym) or {}).get("marketCap")) for sym, (_, name, sector) in zip(syms, cons)]
+    total = sum(r[3] for r in recs if r[3])
+    if not total:
+        raise Upstream("no market caps from Yahoo")
+    rows = merge_holdings([(t, n, sec, c / total * 100 if c else None) for t, n, sec, c in recs], "Wikipedia + Yahoo list")
+    return {"asOf": dt.date.today().isoformat(), "source": "S&P 500 members (Wikipedia) weighted by Yahoo market cap (approximate)", "holdings": rows}
+
+
+def universe():
+    """S&P 500 companies with index weights and GICS sectors, from the first source that works."""
+    def load():
+        errs = []
+        for name, fn in (("State Street SPY", universe_spy), ("iShares IVV", universe_ivv), ("Wikipedia + Yahoo", universe_wiki)):
+            try:
+                u = fn()
+                log(f"universe: {len(u['holdings'])} S&P 500 companies from {name}" + (f" as of {u['asOf']}" if u.get("asOf") else ""))
+                return u
+            except (Upstream, NotFound) as e:
+                errs.append(f"{name}: {e}")
+                log(f"universe source {name} failed: {e}")
+        raise Upstream("; ".join(errs))
+    return CACHE.get(("universe",), 86400, load)
+
+
+# --------------------------------------------------------------------------- Treasury
 TEN_CSV = ["3 Mo", "6 Mo", "2 Yr", "5 Yr", "10 Yr", "30 Yr"]
 TEN_XML = ["BC_3MONTH", "BC_6MONTH", "BC_2YEAR", "BC_5YEAR", "BC_10YEAR", "BC_30YEAR"]
 
 
-def _num(v):
-    try:
-        return float(v) if v not in (None, "", "N/A") else None
-    except ValueError:
-        return None
+def parse_treasury_csv(text):
+    out = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        d = (r.get("Date") or "").strip()
+        if "/" in d:
+            mm, dd, yy = d.split("/")
+            d = f"{yy}-{mm.zfill(2)}-{dd.zfill(2)}"
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+            out[d] = [_num(r.get(k)) for k in TEN_CSV]
+    return out
 
 
 def treasury_year(y):
-    out = {}
     url = (f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{y}/all"
            f"?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
     try:
-        for r in csv.DictReader(io.StringIO(http_get(url).decode("utf-8-sig"))):
-            d = (r.get("Date") or "").strip()
-            if "/" in d:
-                mm, dd, yy = d.split("/")
-                d = f"{yy}-{mm.zfill(2)}-{dd.zfill(2)}"
-            if re.match(r"^\d{4}-\d{2}-\d{2}$", d):
-                out[d] = [_num((r.get(k) or "").strip()) for k in TEN_CSV]
-    except Exception as e:
+        out = parse_treasury_csv(http_get(url).decode("utf-8-sig"))
+        if out:
+            return out
+    except (Upstream, NotFound) as e:
         log(f"treasury csv {y}: {e}; trying XML feed")
-    if out:
-        return out
     url = f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value={y}"
-    root = ET.fromstring(http_get(url))
+    try:
+        root = ET.fromstring(http_get(url))
+    except ET.ParseError as e:
+        raise Upstream(f"Treasury XML unreadable: {e}")
+    out = {}
     for el in root.iter():
         if el.tag.endswith("}properties") or el.tag == "properties":
             rec = {c.tag.split("}")[-1]: (c.text or "") for c in el}
@@ -301,35 +693,89 @@ def treasury_year(y):
 
 def curve():
     def load():
-        y = datetime.date.today().year
+        y = dt.date.today().year
         rows = {}
         for yr in (y - 1, y):
             try:
                 rows.update(treasury_year(yr))
-            except Exception as e:
+            except (Upstream, NotFound) as e:
                 log(f"treasury {yr}: {e}")
         if len(rows) < 260:
             try:
                 rows.update(treasury_year(y - 2))
-            except Exception:
+            except (Upstream, NotFound):
                 pass
         if not rows:
             raise Upstream("Treasury yield curve unavailable")
-        dates = sorted(rows)
-        prev, R = [None] * 6, []
+        dates, prev, R = sorted(rows), [None] * 6, []
         for d in dates:
-            vals = [v if v is not None else prev[i] for i, v in enumerate(rows[d])]
-            prev = vals
-            R.append(vals)
+            prev = [v if v is not None else prev[i] for i, v in enumerate(rows[d])]
+            R.append(prev)
         keep = [i for i, r in enumerate(R) if all(v is not None for v in r)]
         return {"dates": [dates[i] for i in keep], "rows": [R[i] for i in keep], "source": "U.S. Treasury daily par yield curve"}
-    return cached(("curve",), 3600, load)
+    return CACHE.get(("curve",), 3600, load)
 
 
-# ------------------------------------------------------------------ SEC EDGAR
-SEC_H = lambda: {"User-Agent": SEC_UA}
-FORMS = {"10-K", "10-K/A", "10-KT", "20-F", "20-F/A", "40-F"}
-T = {
+# --------------------------------------------------------------------------- FRED
+def parse_fred_csv(text):
+    rd = csv.reader(io.StringIO(text))
+    next(rd, None)  # header: observation_date (or DATE), SERIES_ID
+    dates, vals = [], []
+    for row in rd:
+        if len(row) >= 2 and re.match(r"^\d{4}-\d{2}-\d{2}$", row[0]):
+            v = _num(row[1])
+            if v is not None:
+                dates.append(row[0])
+                vals.append(v)
+    return dates, vals
+
+
+def fred_series(sid):
+    def load():
+        start = (dt.date.today() - dt.timedelta(days=11 * 366)).isoformat()
+        url = "https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode({"id": sid, "cosd": start})
+        dates, vals = parse_fred_csv(http_get(url).decode("utf-8-sig"))
+        if not dates:
+            raise NotFound(f"FRED has no data for {sid}")
+        return {"id": sid, "dates": dates, "values": vals}
+    return CACHE.get(("fred", sid), 6 * 3600, load)
+
+
+def fred(ids):
+    out, errors = {}, {}
+    futs = {i: POOL.submit(fred_series, i) for i in ids}
+    for i, f in futs.items():
+        try:
+            out[i] = f.result()
+        except Exception as e:
+            errors[i] = str(e)
+    if not out:
+        raise Upstream("FRED unavailable: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
+    return {"series": out, "errors": errors, "source": "FRED, Federal Reserve Bank of St. Louis"}
+
+
+# --------------------------------------------------------------------------- SEC EDGAR
+def sec_headers():
+    return {"User-Agent": SEC_UA or "MarketTerminal personal research tool (set SEC_USER_AGENT)"}
+
+
+def sec_cik(sym):
+    def load():
+        j = get_json("https://www.sec.gov/files/company_tickers.json", sec_headers())
+        return {v["ticker"].upper(): int(v["cik_str"]) for v in j.values()}
+    m = CACHE.get(("sec_tickers",), 86400, load)
+    s = sym.upper()
+    return m.get(s) or m.get(s.replace(".", "-")) or m.get(s.replace("-", "."))
+
+
+def sec_submissions(cik):
+    return CACHE.get(("sec_sub", cik), 6 * 3600,
+                     lambda: get_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", sec_headers()))
+
+
+ANNUAL_FORMS = {"10-K", "10-K/A", "10-KT", "20-F", "20-F/A", "40-F"}
+QUARTER_FORMS = {"10-Q", "10-Q/A"}
+TAGS = {
     "rev": ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
             "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet", "RevenuesNetOfInterestExpense"],
     "cogs": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold",
@@ -366,126 +812,325 @@ T = {
 }
 UNITS = {"eps": ("USD/shares",), "shs": ("shares",)}
 INSTANT = {"cash", "recv", "inv", "tca", "ppe", "gw", "ta", "cl", "ltd", "tl", "eq"}
+TTM_KEYS = ("rev", "gp", "opi", "ni", "eps", "da", "cfo", "capex", "div", "buy", "sbc")
 
 
-def _d(s):
-    return datetime.date.fromisoformat(s)
+def collect(facts, tags, units, flow):
+    """Merge one concept across candidate XBRL tags.
 
-
-def series(facts, tags, units, flow):
+    Flows are keyed (start, end), instants by end. An earlier tag in the list wins for a
+    period; later tags only fill periods it lacks. Within a tag, the latest filing wins
+    (so restatements replace original values).
+    """
     out = {}
-    for tag in tags:
+    for rank, tag in enumerate(tags):
         node = (facts.get("us-gaap") or {}).get(tag)
         if not node:
             continue
         for u in units:
             for e in (node.get("units") or {}).get(u, []):
-                if e.get("form") not in FORMS or "end" not in e or e.get("val") is None:
+                if e.get("form") not in ANNUAL_FORMS | QUARTER_FORMS or e.get("val") is None or "end" not in e:
                     continue
-                if flow:
-                    if "start" not in e:
-                        continue
-                    if not 340 <= (_d(e["end"]) - _d(e["start"])).days <= 380:
-                        continue
-                elif "start" in e:
+                if flow != ("start" in e):
                     continue
-                prev = out.get(e["end"])
-                if prev is None or (prev[2] == tag and e.get("filed", "") > prev[1]):
-                    out[e["end"]] = (e["val"], e.get("filed", ""), tag)
+                key = (e["start"], e["end"]) if flow else e["end"]
+                cur, filed = out.get(key), e.get("filed", "")
+                if cur is None or rank < cur[2] or (rank == cur[2] and filed > cur[1]):
+                    out[key] = (e["val"], filed, rank)
     return {k: v[0] for k, v in out.items()}
 
 
-def sec_cik(sym):
-    def load():
-        j = get_json("https://www.sec.gov/files/company_tickers.json", SEC_H())
-        return {v["ticker"].upper(): int(v["cik_str"]) for v in j.values()}
-    m = cached(("sec_tickers",), 86400, load)
-    s = sym.upper()
-    return m.get(s) or m.get(s.replace(".", "-")) or m.get(s.replace("-", "."))
+def _days(s, e):
+    return (_d(e) - _d(s)).days
+
+
+def annual(series):
+    return {e: v for (s, e), v in series.items() if 340 <= _days(s, e) <= 380}
+
+
+def _near(mapping, end, tol=20):
+    if end in mapping:
+        return mapping[end]
+    best = None
+    for k, v in mapping.items():
+        dd = abs((_d(k) - _d(end)).days)
+        if dd <= tol and (best is None or dd < best[0]):
+            best = (dd, v)
+    return best[1] if best else None
+
+
+def ttm(series, fy_end):
+    """Trailing twelve months = last fiscal year + current year-to-date - prior year-to-date.
+
+    Returns (value, period_end). Falls back to the fiscal year when no later 10-Q exists.
+    """
+    fy = _near(annual(series), fy_end)
+    if fy is None:
+        return None, None
+    fy_d = _d(fy_end)
+    ytd = [(s, e, v) for (s, e), v in series.items()
+           if 0 < (_d(s) - fy_d).days <= 20 and 75 <= _days(s, e) <= 300 and _d(e) > fy_d]
+    if not ytd:
+        return fy, fy_end
+    s, e, cur = max(ytd, key=lambda x: x[1])
+    span = _days(s, e)
+    prior = None
+    for (ps, pe), v in series.items():
+        if abs(_days(ps, pe) - span) <= 12 and abs((_d(e) - _d(pe)).days - 365) <= 20 and abs((_d(s) - _d(ps)).days - 365) <= 20:
+            prior = v
+            break
+    if prior is None:
+        return fy, fy_end
+    return fy + cur - prior, e
+
+
+def latest_instant(series):
+    if not series:
+        return None, None
+    end = max(series)
+    return series[end], end
+
+
+def build_fin(facts, sub, sym, years=5):
+    S = {k: collect(facts, tags, UNITS.get(k, ("USD",)), k not in INSTANT) for k, tags in TAGS.items()}
+    raw = sorted(set(annual(S["rev"])) | set(annual(S["ni"])) | set(annual(S["cfo"])))
+    ends = []
+    for e in raw:
+        if ends and (_d(e) - _d(ends[-1])).days < 20:
+            ends[-1] = e
+        else:
+            ends.append(e)
+    ends = ends[-years:]
+    if not ends:
+        raise NotFound(f"No annual XBRL financials found for {sym}")
+    A = {k: (S[k] if k in INSTANT else annual(S[k])) for k in S}
+    V = {k: [_near(A[k], e) for e in ends] for k in S}
+    n = len(ends)
+    ok = lambda *xs: all(x is not None for x in xs)
+    op = lambda f, a, b: [f(a[i], b[i]) if ok(a[i], b[i]) else None for i in range(n)]
+    neg = lambda a: [-x if x is not None else None for x in a]
+    div = lambda a, b: [a[i] / b[i] if ok(a[i], b[i]) and b[i] else None for i in range(n)]
+    gp = [V["gp"][i] if V["gp"][i] is not None else (V["rev"][i] - V["cogs"][i] if ok(V["rev"][i], V["cogs"][i]) else None) for i in range(n)]
+    fcf = op(lambda a, b: a - b, V["cfo"], V["capex"])
+    R = lambda lbl, vals, kind="$", key=0, k=None: [lbl, vals, kind, key, k]
+    income = [R("Revenue", V["rev"], "$", 1, "rev"), R("Cost of Revenue", V["cogs"]), R("Gross Profit", gp, "$", 1, "gp"),
+              R("Research & Development", V["rd"]), R("SG&A", V["sga"]), R("Operating Income", V["opi"], "$", 1, "opi"),
+              R("Interest Expense", V["int"]), R("Pretax Income", V["pre"]), R("Income Tax", V["tax"]),
+              R("Net Income", V["ni"], "$", 1, "ni"), R("Diluted EPS", V["eps"], "eps", 1, "eps"),
+              R("Diluted Shares", V["shs"], "sh"), R("Gross Margin", div(gp, V["rev"]), "pct"),
+              R("Operating Margin", div(V["opi"], V["rev"]), "pct"), R("Net Margin", div(V["ni"], V["rev"]), "pct")]
+    balance = [R("Cash & Equivalents", V["cash"]), R("Receivables", V["recv"]), R("Inventory", V["inv"]),
+               R("Total Current Assets", V["tca"], "$", 1), R("PP&E, net", V["ppe"]), R("Goodwill", V["gw"]),
+               R("Total Assets", V["ta"], "$", 1), R("Current Liabilities", V["cl"]), R("Long-Term Debt", V["ltd"]),
+               R("Total Liabilities", V["tl"], "$", 1), R("Shareholders' Equity", V["eq"], "$", 1),
+               R("Net Debt", op(lambda a, b: a - b, V["ltd"], V["cash"])), R("Debt / Equity", div(V["ltd"], V["eq"]), "x"),
+               R("Current Ratio", div(V["tca"], V["cl"]), "x")]
+    cashflow = [R("Net Income", V["ni"]), R("Depreciation & Amort.", V["da"]), R("Stock-Based Comp.", V["sbc"]),
+                R("Cash from Operations", V["cfo"], "$", 1, "cfo"), R("Capital Expenditure", neg(V["capex"]), "$", 0, "capex"),
+                R("Free Cash Flow", fcf, "$", 1, "fcf"), R("Dividends Paid", neg(V["div"]), "$", 0, "div"),
+                R("Share Repurchases", neg(V["buy"]), "$", 0, "buy"), R("FCF Margin", div(fcf, V["rev"]), "pct")]
+    keep = lambda rows: [r for r in rows if any(v is not None for v in r[1])]
+
+    T, t_end = {}, None
+    for k in TTM_KEYS:
+        if k in ("gp",):
+            continue
+        v, e = ttm(S[k], ends[-1])
+        T[k] = v
+        if e and (t_end is None or e > t_end):
+            t_end = e
+    gp_t, _ = ttm(S["gp"], ends[-1])
+    if gp_t is None and ok(T.get("rev")):
+        cogs_t, _ = ttm(S["cogs"], ends[-1])
+        gp_t = T["rev"] - cogs_t if cogs_t is not None else None
+    T["gp"] = gp_t
+    T["fcf"] = T["cfo"] - T["capex"] if ok(T.get("cfo"), T.get("capex")) else None
+    T["asOf"] = t_end
+    bal = {k: latest_instant(S[k]) for k in ("cash", "ltd", "eq", "ta", "tl")}
+    so = ((facts.get("dei") or {}).get("EntityCommonStockSharesOutstanding") or {}).get("units", {}).get("shares", [])
+    shares_out = None
+    if so:
+        best = max(so, key=lambda e: (e.get("end", ""), e.get("filed", "")))
+        shares_out = sum(e["val"] for e in so if e.get("end") == best.get("end") and e.get("accn") == best.get("accn"))
+    rec = (sub.get("filings") or {}).get("recent") or {}
+    as_of = next((d for f, d in zip(rec.get("form", []), rec.get("filingDate", [])) if f in ANNUAL_FORMS | QUARTER_FORMS), None)
+    addr = (sub.get("addresses") or {}).get("business") or {}
+    return {"sym": sym, "years": ["FY" + e[:4] for e in ends], "ends": ends,
+            "income": keep(income), "balance": keep(balance), "cashflow": keep(cashflow),
+            "ttm": T, "balanceLatest": {k: v[0] for k, v in bal.items()}, "balanceAsOf": bal["eq"][1] or bal["ta"][1],
+            "sharesOut": shares_out, "asOf": as_of, "source": "SEC EDGAR XBRL company facts (10-K and 10-Q)",
+            "profile": {"name": sub.get("name"), "sic": sub.get("sicDescription"), "city": addr.get("city"),
+                        "state": addr.get("stateOrCountry"), "fye": sub.get("fiscalYearEnd"), "cik": sub.get("cik"),
+                        "exchanges": sub.get("exchanges")}}
 
 
 def fin(sym):
     def load():
         cik = sec_cik(sym)
         if not cik:
-            raise NotFound(f"{sym} is not in the SEC ticker list (ETFs, indices, FX and most non-U.S. listings have no 10-K data)")
-        facts = get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", SEC_H(), 45).get("facts") or {}
+            raise NotFound(f"{sym} is not an SEC filer (ETFs, indices, FX and most non-U.S. listings have no 10-K data)")
+        facts = get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", sec_headers(), 45).get("facts") or {}
         try:
-            sub = get_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", SEC_H())
-        except Exception:
+            sub = sec_submissions(cik)
+        except (Upstream, NotFound):
             sub = {}
-        S = {k: series(facts, tags, UNITS.get(k, ("USD",)), k not in INSTANT) for k, tags in T.items()}
-        raw = sorted(set(S["rev"]) | set(S["ni"]) | set(S["cfo"]))
-        ends = []
-        for e in raw:
-            if ends and (_d(e) - _d(ends[-1])).days < 20:
-                ends[-1] = e
-            else:
-                ends.append(e)
-        ends = ends[-4:]
-        if not ends:
-            raise NotFound(f"No annual XBRL financials found for {sym}")
-
-        def pick(s, end):
-            if end in s:
-                return s[end]
-            best = None
-            for k, v in s.items():
-                dd = abs((_d(k) - _d(end)).days)
-                if dd <= 20 and (best is None or dd < best[0]):
-                    best = (dd, v)
-            return best[1] if best else None
-
-        V = {k: [pick(S[k], e) for e in ends] for k in S}
-        n = len(ends)
-        ok = lambda *xs: all(x is not None for x in xs)
-        op = lambda f, a, b: [f(a[i], b[i]) if ok(a[i], b[i]) else None for i in range(n)]
-        neg = lambda a: [-x if x is not None else None for x in a]
-        div = lambda a, b: [a[i] / b[i] if ok(a[i], b[i]) and b[i] else None for i in range(n)]
-        gp = [V["gp"][i] if V["gp"][i] is not None else (V["rev"][i] - V["cogs"][i] if ok(V["rev"][i], V["cogs"][i]) else None) for i in range(n)]
-        fcf = op(lambda a, b: a - b, V["cfo"], V["capex"])
-        R = lambda lbl, vals, kind="$", key=0: [lbl, vals, kind, key]
-        income = [R("Revenue", V["rev"], "$", 1), R("Cost of Revenue", V["cogs"]), R("Gross Profit", gp, "$", 1),
-                  R("Research & Development", V["rd"]), R("SG&A", V["sga"]), R("Operating Income", V["opi"], "$", 1),
-                  R("Interest Expense", V["int"]), R("Pretax Income", V["pre"]), R("Income Tax", V["tax"]),
-                  R("Net Income", V["ni"], "$", 1), R("Diluted EPS", V["eps"], "eps", 1), R("Diluted Shares", V["shs"], "sh"),
-                  R("Gross Margin", div(gp, V["rev"]), "pct"), R("Operating Margin", div(V["opi"], V["rev"]), "pct"),
-                  R("Net Margin", div(V["ni"], V["rev"]), "pct")]
-        balance = [R("Cash & Equivalents", V["cash"]), R("Receivables", V["recv"]), R("Inventory", V["inv"]),
-                   R("Total Current Assets", V["tca"], "$", 1), R("PP&E, net", V["ppe"]), R("Goodwill", V["gw"]),
-                   R("Total Assets", V["ta"], "$", 1), R("Current Liabilities", V["cl"]), R("Long-Term Debt", V["ltd"]),
-                   R("Total Liabilities", V["tl"], "$", 1), R("Shareholders' Equity", V["eq"], "$", 1),
-                   R("Net Debt", op(lambda a, b: a - b, V["ltd"], V["cash"])), R("Debt / Equity", div(V["ltd"], V["eq"]), "x")]
-        cashflow = [R("Net Income", V["ni"]), R("Depreciation & Amort.", V["da"]), R("Stock-Based Comp.", V["sbc"]),
-                    R("Cash from Operations", V["cfo"], "$", 1), R("Capital Expenditure", neg(V["capex"])),
-                    R("Free Cash Flow", fcf, "$", 1), R("Dividends Paid", neg(V["div"])),
-                    R("Share Repurchases", neg(V["buy"])), R("FCF Margin", div(fcf, V["rev"]), "pct")]
-        keep = lambda rows: [r for r in rows if any(v is not None for v in r[1])]
-        L = lambda k: V[k][-1]
-        g = (V["rev"][-1] / V["rev"][-2] - 1) if n > 1 and ok(V["rev"][-1], V["rev"][-2]) and V["rev"][-2] else None
-        so_node = ((facts.get("dei") or {}).get("EntityCommonStockSharesOutstanding") or {}).get("units", {}).get("shares", [])
-        shares_out = None
-        if so_node:
-            best = max(so_node, key=lambda e: (e.get("end", ""), e.get("filed", "")))
-            shares_out = sum(e["val"] for e in so_node if e.get("end") == best.get("end") and e.get("accn") == best.get("accn"))
-        rec = (sub.get("filings") or {}).get("recent") or {}
-        as_of = next((d for f, d in zip(rec.get("form", []), rec.get("filingDate", [])) if f in FORMS), None)
-        addr = (sub.get("addresses") or {}).get("business") or {}
-        log(f"fin {sym}: CIK {cik}, periods {ends}")
-        return {"sym": sym, "years": ["FY" + e[:4] for e in ends], "ends": ends,
-                "income": keep(income), "balance": keep(balance), "cashflow": keep(cashflow),
-                "latest": {"rev": L("rev"), "ni": L("ni"), "eps": L("eps"), "opi": L("opi"), "da": L("da"), "cash": L("cash"),
-                           "ltd": L("ltd"), "eq": L("eq"), "divs": L("div"), "g": g, "gm": div(gp, V["rev"])[-1],
-                           "om": div(V["opi"], V["rev"])[-1], "fcf": fcf[-1], "shs": L("shs")},
-                "sharesOut": shares_out, "asOf": as_of, "source": "SEC EDGAR XBRL company facts (10-K)",
-                "profile": {"name": sub.get("name"), "sic": sub.get("sicDescription"), "city": addr.get("city"),
-                            "state": addr.get("stateOrCountry"), "fye": sub.get("fiscalYearEnd"), "cik": cik,
-                            "exchanges": sub.get("exchanges")}}
-    return cached(("fin", sym), 43200, load)
+        out = build_fin(facts, sub, sym)
+        out["profile"]["cik"] = cik
+        log(f"fin {sym}: CIK {cik}, FY {out['ends'][0]}..{out['ends'][-1]}, TTM to {out['ttm']['asOf']}")
+        return out
+    return CACHE.get(("fin", sym), 12 * 3600, load)
 
 
-# ------------------------------------------------------------------ Cboe options
+def _doc_url(cik, accn, doc):
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}/{doc}"
+
+
+def filings(sym):
+    def load():
+        cik = sec_cik(sym)
+        if not cik:
+            raise NotFound(f"{sym} is not an SEC filer")
+        sub = sec_submissions(cik)
+        r = (sub.get("filings") or {}).get("recent") or {}
+        cols = ("form", "filingDate", "reportDate", "accessionNumber", "primaryDocument", "primaryDocDescription")
+        rows = []
+        for vals in zip(*(r.get(c, []) for c in cols)):
+            form, fdate, rdate, accn, doc, desc = vals
+            rows.append({"form": form, "date": fdate, "period": rdate or None, "desc": desc or "",
+                         "url": _doc_url(cik, accn, doc) if doc else None,
+                         "index": f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}/{accn}-index.htm"})
+            if len(rows) >= 150:
+                break
+        return {"sym": sym, "cik": cik, "name": sub.get("name"), "filings": rows, "source": "SEC EDGAR submissions"}
+    return CACHE.get(("filings", sym), 3 * 3600, load)
+
+
+TX_CODES = {"P": "Open-market buy", "S": "Open-market sale", "A": "Grant / award", "M": "Option exercise",
+            "F": "Tax withholding", "G": "Gift", "C": "Conversion", "D": "Disposition to issuer", "X": "Option exercise",
+            "J": "Other", "W": "Will / inheritance"}
+
+
+def parse_form4(data):
+    root = ET.fromstring(data)
+    owner = (root.findtext("reportingOwner/reportingOwnerId/rptOwnerName") or "").strip()
+    rel = root.find("reportingOwner/reportingOwnerRelationship")
+    roles = []
+    if rel is not None:
+        yes = lambda tag: (rel.findtext(tag) or "").strip().lower() in ("1", "true")
+        if yes("isDirector"):
+            roles.append("Director")
+        if yes("isOfficer"):
+            roles.append((rel.findtext("officerTitle") or "Officer").strip())
+        if yes("isTenPercentOwner"):
+            roles.append("10% owner")
+    txs = []
+    for t in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
+        code = (t.findtext("transactionCoding/transactionCode") or "").strip()
+        txs.append({"date": (t.findtext("transactionDate/value") or "")[:10], "code": code,
+                    "type": TX_CODES.get(code, code),
+                    "shares": _num(t.findtext("transactionAmounts/transactionShares/value")),
+                    "price": _num(t.findtext("transactionAmounts/transactionPricePerShare/value")),
+                    "ad": (t.findtext("transactionAmounts/transactionAcquiredDisposedCode/value") or "").strip(),
+                    "after": _num(t.findtext("postTransactionAmounts/sharesOwnedFollowingTransaction/value"))})
+    return owner.title(), ", ".join(roles), txs
+
+
+def insiders(sym, limit=25):
+    def load():
+        cik = sec_cik(sym)
+        if not cik:
+            raise NotFound(f"{sym} is not an SEC filer")
+        r = (sec_submissions(cik).get("filings") or {}).get("recent") or {}
+        rows, n = [], 0
+        for form, fdate, accn, doc in zip(r.get("form", []), r.get("filingDate", []), r.get("accessionNumber", []), r.get("primaryDocument", [])):
+            if form != "4" or not doc:
+                continue
+            n += 1
+            if n > limit:
+                break
+            raw_doc = doc.split("/", 1)[1] if doc.startswith("xsl") and "/" in doc else doc
+            try:
+                data = CACHE.get(("form4", accn), 30 * 86400,
+                                 lambda: http_get(_doc_url(cik, accn, raw_doc), sec_headers()).decode("utf-8", "replace"))
+                owner, role, txs = parse_form4(data.encode("utf-8"))
+            except (Upstream, NotFound, ET.ParseError) as e:
+                log(f"form 4 {accn}: {e}")
+                continue
+            for t in txs:
+                rows.append({**t, "owner": owner, "role": role, "filed": fdate,
+                             "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}/{accn}-index.htm"})
+        return {"sym": sym, "cik": cik, "rows": rows, "source": "SEC EDGAR Form 4 filings"}
+    return CACHE.get(("insiders", sym), 6 * 3600, load)
+
+
+# --------------------------------------------------------------------------- Cboe options
 OCC = re.compile(r"^(.*?)(\d{6})([CP])(\d{8})$")
+
+
+def max_pain(rows):
+    best = None
+    for cand in rows:
+        k = cand["K"]
+        pain = 0.0
+        for r in rows:
+            if r["c"] and r["c"].get("oi"):
+                pain += r["c"]["oi"] * max(0.0, k - r["K"])
+            if r["p"] and r["p"].get("oi"):
+                pain += r["p"]["oi"] * max(0.0, r["K"] - k)
+        if best is None or pain < best[0]:
+            best = (pain, k)
+    return best[1] if best else None
+
+
+def atm_iv(rows, spot):
+    pts = []
+    for r in rows:
+        ivs = [x["iv"] for x in (r["c"], r["p"]) if x and x.get("iv")]
+        if ivs:
+            pts.append((r["K"], sum(ivs) / len(ivs)))
+    if not pts:
+        return None
+    pts.sort()
+    for (k0, v0), (k1, v1) in zip(pts, pts[1:]):
+        if k0 <= spot <= k1:
+            return v0 + (v1 - v0) * (spot - k0) / (k1 - k0) if k1 > k0 else v0
+    return min(pts, key=lambda p: abs(p[0] - spot))[1]
+
+
+def parse_cboe(j, today=None):
+    today = today or dt.date.today()
+    d = j.get("data") or {}
+    spot = d.get("current_price") or d.get("close") or d.get("prev_day_close")
+    chains = {}
+    for o in d.get("options") or []:
+        m = OCC.match(o.get("option") or "")
+        if not m:
+            continue
+        exp = dt.datetime.strptime(m.group(2), "%y%m%d").date()
+        if exp < today:
+            continue
+        K = int(m.group(4)) / 1000
+        iv = o.get("iv")
+        iv = iv * 100 if iv is not None and iv <= 5 else iv
+        side = {"bid": o.get("bid"), "ask": o.get("ask"), "last": o.get("last_trade_price"), "iv": iv or None,
+                "vol": o.get("volume"), "oi": o.get("open_interest"), "d": o.get("delta"), "g": o.get("gamma"),
+                "t": o.get("theta"), "v": o.get("vega")}
+        row = chains.setdefault(exp, {}).setdefault(K, {"K": K, "c": None, "p": None})
+        key = "c" if m.group(3) == "C" else "p"
+        if row[key] is None:
+            row[key] = side
+    if not chains or not spot:
+        return spot, []
+    exps = []
+    for exp in sorted(chains)[:12]:
+        all_rows = sorted(chains[exp].values(), key=lambda r: r["K"])
+        tot = lambda side, f: sum((r[side] or {}).get(f) or 0 for r in all_rows)
+        near = [r for r in all_rows if 0.7 * spot <= r["K"] <= 1.3 * spot]
+        near = sorted(sorted(near, key=lambda r: abs(r["K"] - spot))[:70], key=lambda r: r["K"])
+        exps.append({"ds": exp.isoformat(), "days": (exp - today).days, "monthly": 15 <= exp.day <= 21 and exp.weekday() == 4,
+                     "rows": near, "atmIV": atm_iv(near, spot), "maxPain": max_pain(all_rows),
+                     "coi": tot("c", "oi"), "poi": tot("p", "oi"), "cvol": tot("c", "vol"), "pvol": tot("p", "vol")})
+    return spot, exps
 
 
 def options(sym):
@@ -494,40 +1139,336 @@ def options(sym):
         cs = "_" + s[1:] if s.startswith("^") else s
         j = get_json(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{urllib.parse.quote(cs)}.json",
                      {"Referer": "https://www.cboe.com/", "Origin": "https://www.cboe.com"})
-        d = j.get("data") or {}
-        spot = d.get("current_price") or d.get("close") or d.get("prev_day_close")
-        today = datetime.date.today()
-        chains = {}
-        for o in d.get("options") or []:
-            m = OCC.match(o.get("option") or "")
-            if not m:
-                continue
-            exp = datetime.datetime.strptime(m.group(2), "%y%m%d").date()
-            if exp < today:
-                continue
-            K = int(m.group(4)) / 1000
-            iv = o.get("iv")
-            iv = iv * 100 if iv is not None and iv <= 5 else iv
-            side = {"bid": o.get("bid"), "ask": o.get("ask"), "last": o.get("last_trade_price"), "iv": iv,
-                    "vol": o.get("volume"), "oi": o.get("open_interest"), "d": o.get("delta")}
-            row = chains.setdefault(exp, {}).setdefault(K, {"K": K, "c": None, "p": None})
-            key = "c" if m.group(3) == "C" else "p"
-            if row[key] is None:
-                row[key] = side
-        if not chains or not spot:
+        spot, exps = parse_cboe(j)
+        if not exps:
             raise NotFound(f"Cboe has no listed options for {sym}")
-        exps = []
-        for exp in sorted(chains)[:10]:
-            rows = sorted(chains[exp].values(), key=lambda r: abs(r["K"] - spot))[:21]
-            rows.sort(key=lambda r: r["K"])
-            exps.append({"ds": exp.isoformat(), "days": (exp - today).days, "monthly": 15 <= exp.day <= 21 and exp.weekday() == 4, "rows": rows})
         return {"sym": sym, "spot": spot, "asOf": j.get("timestamp"), "expiries": exps, "source": "Cboe delayed quotes"}
-    return cached(("opt", sym), 60, load)
+    return CACHE.get(("opt", sym), 60, load, disk=False)
 
 
-# ------------------------------------------------------------------ HTTP server
+# --------------------------------------------------------------------------- Yahoo (cookie + crumb)
+# Fund profiles, holdings, analyst ratings, estimates and ownership come from Yahoo's quoteSummary
+# endpoint, which wants a session cookie and a "crumb" token. Both are handed to any anonymous
+# visitor, so no account is involved: visit fc.yahoo.com for the cookie, then ask for the crumb.
+class YahooSession:
+    def __init__(self):
+        import http.cookiejar
+        self.lock, self.crumb, self.t = threading.Lock(), None, 0.0
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+
+    def _open(self, url, timeout=20):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip"})
+        with self.opener.open(req, timeout=timeout) as r:
+            data = r.read()
+            return gzip.decompress(data) if r.headers.get("Content-Encoding") == "gzip" else data
+
+    def get_crumb(self, force=False):
+        with self.lock:
+            if self.crumb and not force and time.time() - self.t < 6 * 3600:
+                return self.crumb
+            for seed in ("https://fc.yahoo.com/", "https://finance.yahoo.com/"):
+                try:
+                    self._open(seed, 10)
+                except Exception:  # noqa: BLE001 - fc.yahoo.com answers 404 but still sets the cookie
+                    pass
+                try:
+                    c = self._open("https://query2.finance.yahoo.com/v1/test/getcrumb", 10).decode("utf-8", "replace").strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if c and len(c) < 40 and "<" not in c and " " not in c:
+                    self.crumb, self.t = c, time.time()
+                    return c
+            raise Upstream("Yahoo Finance did not issue a session token (crumb)")
+
+    def get_json(self, url):
+        last = None
+        for attempt in range(3):
+            crumb = self.get_crumb(force=attempt > 0 and last == "auth")
+            full = url + ("&" if "?" in url else "?") + "crumb=" + urllib.parse.quote(crumb)
+            try:
+                with YSEM:
+                    return json.loads(self._open(full).decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    last = "auth"
+                    continue
+                if e.code == 404:
+                    try:
+                        body = json.loads(e.read().decode("utf-8"))
+                        msg = ((body.get("quoteSummary") or body.get("finance") or {}).get("error") or {}).get("description")
+                    except Exception:  # noqa: BLE001
+                        msg = None
+                    raise NotFound(msg or "Yahoo Finance has no data for this symbol")
+                if e.code in (429, 500, 502, 503, 504):
+                    last = f"HTTP {e.code}"
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise Upstream(f"HTTP {e.code} from Yahoo Finance")
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                last = str(getattr(e, "reason", e))
+                time.sleep(0.7 * (attempt + 1))
+            except ValueError as e:
+                raise Upstream(f"bad JSON from Yahoo Finance: {e}")
+        raise Upstream(f"Yahoo Finance: {last}")
+
+
+YS = YahooSession()
+
+
+def yahoo_auth_json(url):
+    """Indirection so tests can replace the authenticated fetch."""
+    return YS.get_json(url)
+
+
+def unraw(o):
+    """Yahoo wraps numbers as {"raw": 1.2, "fmt": "1.20"}; keep the raw value, drop empty dicts."""
+    if isinstance(o, dict):
+        if "raw" in o:
+            return o["raw"]
+        if not o:
+            return None
+        return {k: unraw(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [unraw(v) for v in o]
+    return o
+
+
+FUND_MODULES = "price,summaryDetail,defaultKeyStatistics,fundProfile,topHoldings,fundPerformance,quoteType"
+EQUITY_MODULES = ("price,summaryDetail,defaultKeyStatistics,financialData,recommendationTrend,upgradeDowngradeHistory,"
+                  "earningsTrend,earningsHistory,calendarEvents,majorHoldersBreakdown,institutionOwnership,fundOwnership,"
+                  "assetProfile,quoteType")
+
+SECTOR_NAMES = {
+    "realestate": "Real Estate", "consumer_cyclical": "Consumer Cyclical", "basic_materials": "Basic Materials",
+    "consumer_defensive": "Consumer Defensive", "technology": "Technology", "communication_services": "Communication Services",
+    "financial_services": "Financial Services", "utilities": "Utilities", "industrials": "Industrials", "energy": "Energy",
+    "healthcare": "Healthcare",
+}
+RATING_NAMES = {"aaa": "AAA", "aa": "AA", "a": "A", "bbb": "BBB", "bb": "BB", "b": "B", "below_b": "Below B",
+                "us_government": "U.S. Government", "other": "Other"}
+
+
+def _f(x):
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+
+
+def _kv_list(items, names):
+    """[{"technology": 0.3}, ...] -> [{"k": "Technology", "w": 0.3}], largest first."""
+    out = []
+    for d in items or []:
+        for k, v in (d or {}).items():
+            if _f(v) is not None:
+                out.append({"k": names.get(k, k.replace("_", " ").title()), "w": v})
+    return sorted(out, key=lambda x: -x["w"])
+
+
+def _period_returns(d):
+    keys = [("ytd", "YTD"), ("oneMonth", "1M"), ("threeMonth", "3M"), ("oneYear", "1Y"), ("threeYear", "3Y"),
+            ("fiveYear", "5Y"), ("tenYear", "10Y")]
+    return {lbl: _f((d or {}).get(k)) for k, lbl in keys}
+
+
+def parse_fund(r):
+    fp, th, perf = r.get("fundProfile") or {}, r.get("topHoldings") or {}, r.get("fundPerformance") or {}
+    ks, sd = r.get("defaultKeyStatistics") or {}, r.get("summaryDetail") or {}
+    fees = fp.get("feesExpensesInvestment") or {}
+    eq, bd = th.get("equityHoldings") or {}, th.get("bondHoldings") or {}
+    tr, trc = perf.get("trailingReturns") or {}, perf.get("trailingReturnsCat") or {}
+    atr = perf.get("annualTotalReturns") or {}
+    cat_by_year = {x.get("year"): _f(x.get("annualValue")) for x in atr.get("returnsCat") or []}
+    annual = sorted(({"year": int(x["year"]), "fund": _f(x.get("annualValue")), "cat": cat_by_year.get(x.get("year"))}
+                     for x in atr.get("returns") or [] if str(x.get("year", "")).isdigit()), key=lambda x: x["year"])
+    rs = perf.get("riskOverviewStatistics") or {}
+    rcat = {x.get("year"): x for x in rs.get("riskStatisticsCat") or []}
+
+    def risk_row(x, c):
+        ks_ = ("alpha", "beta", "meanAnnualReturn", "rSquared", "stdDev", "sharpeRatio", "treynorRatio")
+        return {k: _f(x.get(k)) for k in ks_} | {"cat": {k: _f((c or {}).get(k)) for k in ks_}}
+
+    risk = [{"period": x.get("year"), **risk_row(x, rcat.get(x.get("year")))} for x in rs.get("riskStatistics") or []]
+    po = perf.get("performanceOverview") or {}
+    nav, price = _f(sd.get("navPrice")) or _f(ks.get("navPrice")), _f((r.get("price") or {}).get("regularMarketPrice"))
+    return {
+        "family": fp.get("family") or ks.get("fundFamily"), "category": fp.get("categoryName") or ks.get("category"),
+        "legalType": fp.get("legalType") or ks.get("legalType"),
+        "expense": _f(fees.get("annualReportExpenseRatio")) or _f(sd.get("expenseRatio")) or _f(ks.get("annualReportExpenseRatio")),
+        "turnover": _f(fees.get("annualHoldingsTurnover")) or _f(ks.get("annualHoldingsTurnover")),
+        "aum": _f(ks.get("totalAssets")) or _f(sd.get("totalAssets")) or _f(fees.get("totalNetAssets")),
+        "yield": _f(sd.get("yield")) or _f(ks.get("yield")) or _f(sd.get("trailingAnnualDividendYield")),
+        "inception": _iso(ks.get("fundInceptionDate")), "beta3y": _f(ks.get("beta3Year")), "nav": nav,
+        "premium": (price / nav - 1) if price and nav else None,
+        "holdings": [{"sym": h.get("symbol"), "name": h.get("holdingName"), "w": _f(h.get("holdingPercent"))}
+                     for h in th.get("holdings") or [] if _f(h.get("holdingPercent")) is not None],
+        "sectors": _kv_list(th.get("sectorWeightings"), SECTOR_NAMES),
+        "assets": {k: _f(th.get(k + "Position")) for k in ("stock", "bond", "cash", "preferred", "convertible", "other")},
+        "equity": {"pe": _f(eq.get("priceToEarnings")), "pb": _f(eq.get("priceToBook")), "ps": _f(eq.get("priceToSales")),
+                   "pcf": _f(eq.get("priceToCashflow")), "mcap": _f(eq.get("medianMarketCap")), "g3y": _f(eq.get("threeYearEarningsGrowth"))},
+        "bond": {"duration": _f(bd.get("duration")), "maturity": _f(bd.get("maturity")), "ratings": _kv_list(th.get("bondRatings"), RATING_NAMES)},
+        "trailing": _period_returns(tr), "trailingCat": _period_returns(trc), "trailingAsOf": _iso(tr.get("asOfDate")),
+        "annual": annual, "risk": risk,
+        "overview": {"yearsUp": _f(po.get("numYearsUp")), "yearsDown": _f(po.get("numYearsDown")),
+                     "best1y": _f(po.get("bestOneYrTotalReturn")), "worst1y": _f(po.get("worstOneYrTotalReturn")),
+                     "best3y": _f(po.get("bestThreeYrTotalReturn")), "worst3y": _f(po.get("worstThreeYrTotalReturn"))},
+    }
+
+
+def parse_analyst(r):
+    fd = r.get("financialData") or {}
+    trend = [{"period": t.get("period"), "sb": t.get("strongBuy") or 0, "b": t.get("buy") or 0, "h": t.get("hold") or 0,
+              "s": t.get("sell") or 0, "ss": t.get("strongSell") or 0} for t in (r.get("recommendationTrend") or {}).get("trend") or []]
+    acts = []
+    for a in (r.get("upgradeDowngradeHistory") or {}).get("history") or []:
+        acts.append({"date": _iso(a.get("epochGradeDate")), "firm": a.get("firm"), "action": a.get("action"),
+                     "from": a.get("fromGrade") or "", "to": a.get("toGrade") or "",
+                     "pt": _f(a.get("currentPriceTarget")), "ptPrior": _f(a.get("priorPriceTarget"))})
+    acts.sort(key=lambda x: x["date"] or "", reverse=True)
+    out = {"mean": _f(fd.get("recommendationMean")), "key": fd.get("recommendationKey"), "n": _f(fd.get("numberOfAnalystOpinions")),
+           "tgtMean": _f(fd.get("targetMeanPrice")), "tgtMedian": _f(fd.get("targetMedianPrice")),
+           "tgtHigh": _f(fd.get("targetHighPrice")), "tgtLow": _f(fd.get("targetLowPrice")), "price": _f(fd.get("currentPrice")),
+           "trend": trend, "actions": acts[:60]}
+    return out if (out["n"] or trend or acts) else None
+
+
+def parse_estimates(r):
+    periods = []
+    for t in (r.get("earningsTrend") or {}).get("trend") or []:
+        e, v = t.get("earningsEstimate") or {}, t.get("revenueEstimate") or {}
+        et, rv = t.get("epsTrend") or {}, t.get("epsRevisions") or {}
+        periods.append({
+            "period": t.get("period"), "end": t.get("endDate"), "growth": _f(t.get("growth")),
+            "eps": {"avg": _f(e.get("avg")), "low": _f(e.get("low")), "high": _f(e.get("high")), "n": _f(e.get("numberOfAnalysts")),
+                    "yearAgo": _f(e.get("yearAgoEps")), "growth": _f(e.get("growth"))},
+            "rev": {"avg": _f(v.get("avg")), "low": _f(v.get("low")), "high": _f(v.get("high")), "n": _f(v.get("numberOfAnalysts")),
+                    "yearAgo": _f(v.get("yearAgoRevenue")), "growth": _f(v.get("growth"))},
+            "trend": {k: _f(et.get(k)) for k in ("current", "7daysAgo", "30daysAgo", "60daysAgo", "90daysAgo")},
+            "revisions": {"up7": _f(rv.get("upLast7days")), "up30": _f(rv.get("upLast30days")),
+                          "down7": _f(rv.get("downLast7Days") if rv.get("downLast7Days") is not None else rv.get("downLast7days")),
+                          "down30": _f(rv.get("downLast30days"))},
+        })
+    hist = []
+    for h in (r.get("earningsHistory") or {}).get("history") or []:
+        hist.append({"date": _iso(h.get("quarter")), "actual": _f(h.get("epsActual")), "est": _f(h.get("epsEstimate")),
+                     "surprise": _f(h.get("surprisePercent"))})
+    hist.sort(key=lambda x: x["date"] or "")
+    ce = r.get("calendarEvents") or {}
+    earn = ce.get("earnings") or {}
+    nxt = {"earnings": [d for d in (_iso(x) for x in earn.get("earningsDate") or []) if d],
+           "epsAvg": _f(earn.get("earningsAverage")), "revAvg": _f(earn.get("revenueAverage")),
+           "exDiv": _iso(ce.get("exDividendDate")), "divDate": _iso(ce.get("dividendDate"))}
+    return {"periods": periods, "history": hist, "next": nxt} if (periods or hist or nxt["earnings"]) else None
+
+
+def parse_holders(r):
+    mh = r.get("majorHoldersBreakdown") or {}
+
+    def own(mod):
+        return [{"name": o.get("organization"), "date": _iso(o.get("reportDate")), "pct": _f(o.get("pctHeld")),
+                 "shares": _f(o.get("position")), "value": _f(o.get("value")), "chg": _f(o.get("pctChange"))}
+                for o in (r.get(mod) or {}).get("ownershipList") or []]
+
+    out = {"insiders": _f(mh.get("insidersPercentHeld")), "institutions": _f(mh.get("institutionsPercentHeld")),
+           "instFloat": _f(mh.get("institutionsFloatPercentHeld")), "instCount": _f(mh.get("institutionsCount")),
+           "inst": own("institutionOwnership"), "funds": own("fundOwnership")}
+    return out if (out["inst"] or out["institutions"] is not None) else None
+
+
+def parse_summary(res, sym):
+    r = unraw(res) or {}
+    qt = ((r.get("quoteType") or {}).get("quoteType") or (r.get("price") or {}).get("quoteType") or "").upper()
+    sd, ks, ap, pr = r.get("summaryDetail") or {}, r.get("defaultKeyStatistics") or {}, r.get("assetProfile") or {}, r.get("price") or {}
+    out = {"sym": sym, "kind": qt or None, "name": pr.get("longName") or pr.get("shortName"),
+           "stats": {"mcap": _f(sd.get("marketCap")) or _f(pr.get("marketCap")), "trailingPE": _f(sd.get("trailingPE")),
+                     "forwardPE": _f(sd.get("forwardPE")) or _f(ks.get("forwardPE")), "peg": _f(ks.get("pegRatio")),
+                     "epsFwd": _f(ks.get("forwardEps")), "beta": _f(sd.get("beta")) or _f(ks.get("beta")),
+                     "divRate": _f(sd.get("dividendRate")), "divYield": _f(sd.get("dividendYield")), "payout": _f(sd.get("payoutRatio")),
+                     "sharesShort": _f(ks.get("sharesShort")), "shortFloat": _f(ks.get("shortPercentOfFloat")),
+                     "shortRatio": _f(ks.get("shortRatio")), "floatShares": _f(ks.get("floatShares")),
+                     "shortAsOf": _iso(ks.get("dateShortInterest"))},
+           "about": {"summary": ap.get("longBusinessSummary"), "sector": ap.get("sector"), "industry": ap.get("industry"),
+                     "employees": _f(ap.get("fullTimeEmployees")), "website": ap.get("website"), "country": ap.get("country"),
+                     "city": ap.get("city")} if ap else None}
+    if qt in ("ETF", "MUTUALFUND") or r.get("fundProfile") or r.get("topHoldings"):
+        out["fund"] = parse_fund(r)
+    else:
+        out["analyst"], out["estimates"], out["holders"] = parse_analyst(r), parse_estimates(r), parse_holders(r)
+    return out
+
+
+def profile(sym, kind=""):
+    def load():
+        mods = FUND_MODULES if kind in ("ETF", "FUND", "MUTUALFUND") else EQUITY_MODULES
+        url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(sym, safe='')}?modules={mods}"
+        j = yahoo_auth_json(url)
+        qs = j.get("quoteSummary") or {}
+        if qs.get("error"):
+            raise NotFound(f"Yahoo: {qs['error'].get('description') or qs['error'].get('code')}")
+        res = (qs.get("result") or [None])[0]
+        if not res:
+            raise NotFound(f"Yahoo has no profile for {sym}")
+        return parse_summary(res, sym)
+    return CACHE.get(("prof", sym, kind), 6 * 3600, load)
+
+
+QX_FIELDS = ("longName", "shortName", "quoteType", "netAssets", "netExpenseRatio", "marketCap", "trailingAnnualDividendYield",
+             "dividendYield", "ytdReturn", "averageAnalystRating", "firstTradeDateMilliseconds", "regularMarketPrice",
+             "regularMarketChangePercent")
+
+
+def parse_qx(j):
+    out = {}
+    for q in (j.get("quoteResponse") or {}).get("result") or []:
+        s = q.get("symbol")
+        if not s:
+            continue
+        o = {k: q.get(k) for k in QX_FIELDS if q.get(k) is not None}
+        if "firstTradeDateMilliseconds" in o:
+            o["first"] = _iso(o.pop("firstTradeDateMilliseconds") / 1000)
+        if "netExpenseRatio" in o:  # Yahoo reports this one in percent
+            o["netExpenseRatio"] = o["netExpenseRatio"] / 100
+        out[s] = o
+    return out
+
+
+def qx(syms):
+    """Batch quote with fund/crypto fields (AUM, expense ratio, market cap, yield) for screens."""
+    out = {}
+    for i in range(0, len(syms), 50):
+        chunk = syms[i:i + 50]
+        def load(chunk=chunk):
+            url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(chunk), safe=",")
+            return parse_qx(yahoo_auth_json(url))
+        out.update(CACHE.get(("qx", ",".join(chunk)), 3600, load))
+    return {"quotes": out}
+
+
+def weekly(sym):
+    """Full history (since inception) of weekly dividend-adjusted closes."""
+    def load():
+        res = yahoo_chart(sym, "max", "1wk")
+        bars, m = to_bars(res), res.get("meta") or {}
+        pts = [[b["t"], b.get("ac") if b.get("ac") is not None else b["c"]] for b in bars]
+        if len(pts) < 2:
+            raise NotFound(f"No long history for {sym}")
+        return {"sym": sym, "w": pts, "first": _iso(m.get("firstTradeDate")) or pts[0][0],
+                "name": m.get("longName") or m.get("shortName"), "type": m.get("instrumentType")}
+    return CACHE.get(("wk-full", sym), 12 * 3600, load)
+
+
+def weekly_many(syms):
+    out, errors = {}, {}
+    futs = {s: POOL.submit(weekly, s) for s in syms}
+    for s, f in futs.items():
+        try:
+            out[s] = f.result()
+        except Exception as e:  # noqa: BLE001
+            errors[s] = str(e)
+    return {"series": out, "errors": errors}
+
+
+# --------------------------------------------------------------------------- HTTP server
 class Handler(BaseHTTPRequestHandler):
-    server_version = "NoKeyTerminal/1.0"
+    server_version = f"MarketTerminal/{VERSION}"
 
     def log_message(self, *a):
         pass
@@ -548,10 +1489,9 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         if path in ("/", "/index.html", "/market-terminal.html"):
             try:
-                with open(HTML_FILE, "rb") as f:
-                    return self.send(200, f.read(), "text/html; charset=utf-8")
+                return self.send(200, HTML_FILE.read_bytes(), "text/html; charset=utf-8")
             except OSError:
-                return self.send(404, {"error": f"market-terminal.html not found next to {os.path.basename(__file__)}"})
+                return self.send(404, {"error": f"market-terminal.html not found next to {Path(__file__).name}"})
         if not path.startswith("/api/"):
             return self.send(404, {"error": "not found"})
 
@@ -560,39 +1500,48 @@ class Handler(BaseHTTPRequestHandler):
             if not SYM_RE.match(s):
                 raise ValueError(f"bad symbol '{s}'")
             return s
+
+        def need(v, msg):
+            if not v:
+                raise ValueError(msg)
+            return v
+
+        def sym_list(k, cap):
+            return [s for s in (qs.get(k) or "").upper().split(",") if SYM_RE.match(s)][:cap]
+
         try:
-            if path == "/api/health":
-                return self.send(200, {"ok": True, "mode": "live", "sources": ["Yahoo Finance", "U.S. Treasury", "SEC EDGAR", "Cboe"]})
-            if path == "/api/history":
-                return self.send(200, history(sym()))
-            if path == "/api/quotes":
-                syms = [s for s in (qs.get("syms") or "").upper().split(",") if SYM_RE.match(s)][:40]
-                return self.send(200, quotes(syms))
-            if path == "/api/intraday":
-                tf = "5D" if (qs.get("tf") or "").upper() == "5D" else "1D"
-                return self.send(200, intraday(sym(), tf))
-            if path == "/api/curve":
-                return self.send(200, curve())
-            if path == "/api/fin":
-                return self.send(200, fin(sym()))
-            if path == "/api/options":
-                return self.send(200, options(sym()))
-            if path == "/api/news":
-                s = ",".join(x for x in (qs.get("s") or "").upper().split(",") if SYM_RE.match(x))[:80]
-                if not s:
-                    raise ValueError("missing symbol")
-                return self.send(200, news(s))
-            return self.send(404, {"error": "unknown endpoint"})
+            routes = {
+                "/api/health": lambda: {"ok": True, "version": VERSION, "secUserAgent": bool(SEC_UA)},
+                "/api/history": lambda: history(sym(), "max" if qs.get("range") == "max" else "10y"),
+                "/api/quotes": lambda: quotes(sym_list("syms", 40)),
+                "/api/intraday": lambda: intraday(sym(), "5D" if (qs.get("tf") or "").upper() == "5D" else "1D"),
+                "/api/search": lambda: search(need((qs.get("q") or "").strip()[:40], "missing q")),
+                "/api/news": lambda: news(need(",".join(sym_list("s", 6)), "missing symbol")),
+                "/api/universe": universe,
+                "/api/curve": curve,
+                "/api/fred": lambda: fred([i for i in (qs.get("ids") or "").split(",") if re.match(r"^[A-Z0-9]{2,30}$", i)][:20]),
+                "/api/fin": lambda: fin(sym()),
+                "/api/filings": lambda: filings(sym()),
+                "/api/insiders": lambda: insiders(sym()),
+                "/api/options": lambda: options(sym()),
+                "/api/profile": lambda: profile(sym(), (qs.get("kind") or "").upper()[:12]),
+                "/api/qx": lambda: qx(need(sym_list("syms", 150), "missing syms")),
+                "/api/long": lambda: weekly_many(need(sym_list("syms", 80), "missing syms")),
+            }
+            if path not in routes:
+                return self.send(404, {"error": "unknown endpoint"})
+            return self.send(200, routes[path]())
         except ValueError as e:
             return self.send(400, {"error": str(e)})
         except NotFound as e:
             return self.send(404, {"error": str(e)})
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - report every other failure to the UI
             log(f"{path} {qs}: {e}")
             return self.send(502, {"error": str(e)})
 
 
 def main():
+    how = resolve_sec_ua()
     srv, port = None, PORT
     for p in range(PORT, PORT + 10):
         try:
@@ -604,8 +1553,12 @@ def main():
     if not srv:
         sys.exit(f"No free port between {PORT} and {PORT + 9}")
     url = f"http://127.0.0.1:{port}/"
-    log(f"Terminal running at {url}  (Ctrl+C to stop)")
-    log("Sources: Yahoo Finance (prices, news) · U.S. Treasury (curve) · SEC EDGAR (financials) · Cboe (options)")
+    log(f"Market terminal running at {url}  (Ctrl+C to stop)")
+    log(f"Disk cache: {CACHE.root or 'disabled'}")
+    if SEC_UA:
+        log(f"SEC EDGAR identity: {SEC_UA}  (from {how}; change it in {CONFIG_FILE} or with SEC_USER_AGENT)")
+    else:
+        log('SEC EDGAR needs a name and email: run with SEC_USER_AGENT="Your Name you@email.com" so FA, CF and INS work.')
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

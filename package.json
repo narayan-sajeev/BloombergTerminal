@@ -1,0 +1,15 @@
+{
+  "name": "market-terminal",
+  "private": true,
+  "type": "module",
+  "description": "Browser market terminal with real data and no API keys",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/analytics.test.mjs && python3 -m unittest discover -s tests -v"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

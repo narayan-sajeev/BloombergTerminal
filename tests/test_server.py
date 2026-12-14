@@ -1,0 +1,342 @@
+"""Unit tests for terminal_server.py parsing and math. Run: python3 -m unittest discover -s tests -v"""
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("MT_HOME", tempfile.mkdtemp())
+import terminal_server as ts  # noqa: E402
+
+
+class YahooParsing(unittest.TestCase):
+    def test_to_bars_skips_nulls_dedupes_and_keeps_adjclose(self):
+        day = 86400
+        res = {"meta": {"gmtoffset": -18000}, "timestamp": [1700000000, 1700000000 + day, 1700000000 + day + 60, 1700000000 + 2 * day],
+               "indicators": {"quote": [{"open": [1, 2, 2.5, 3], "high": [1, 2, 2.6, 3], "low": [1, 2, 2.4, 3], "close": [1, None, 2.5, 3], "volume": [10, 20, 30, None]}],
+                              "adjclose": [{"adjclose": [0.9, None, 2.4, 2.9]}]}}
+        bars = ts.to_bars(res)
+        self.assertEqual([b["c"] for b in bars], [1, 2.5, 3])
+        self.assertEqual(bars[1]["ac"], 2.4)
+        self.assertEqual(bars[2]["v"], 0)
+        self.assertEqual(len({b["t"] for b in bars}), len(bars))
+
+    def test_events(self):
+        res = {"meta": {"gmtoffset": 0}, "events": {"dividends": {"1": {"date": 1700000000, "amount": 0.24}},
+                                                   "splits": {"2": {"date": 1600000000, "numerator": 4, "denominator": 1}}}}
+        ev = ts.to_events(res)
+        self.assertEqual(ev["div"][0]["amt"], 0.24)
+        self.assertEqual(ev["split"][0]["num"], 4)
+
+
+class Universe(unittest.TestCase):
+    def test_parse_ivv_merges_share_classes(self):
+        rows = ["Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,Location,Exchange,Currency,FX Rate,Market Currency"]
+        rows += [f'T{i},CO {i},Industrials,Equity,"1,000",{0.1:.2f},1,1,1,US,X,USD,1,USD' for i in range(120)]
+        rows += ['GOOGL,ALPHABET INC CLASS A,Communication,Equity,"1",2.00,1,1,1,US,X,USD,1,USD',
+                 'GOOG,ALPHABET INC CLASS C,Communication,Equity,"1",1.60,1,1,1,US,X,USD,1,USD',
+                 'BRKB,BERKSHIRE HATHAWAY INC CLASS B,Financials,Equity,"1",1.70,1,1,1,US,X,USD,1,USD',
+                 'USD,USD CASH,Cash and/or Derivatives,Cash,"1",0.10,1,1,1,US,X,USD,1,USD']
+        text = 'iShares Core S&P 500 ETF\nFund Holdings as of,"Dec 12, 2026"\n\n' + "\n".join(rows)
+        as_of, out = ts.parse_ivv(text)
+        self.assertEqual(as_of, "2026-12-12")
+        self.assertEqual(out[0]["sym"], "GOOGL")
+        self.assertAlmostEqual(out[0]["weight"], 3.6)
+        self.assertEqual(out[1]["sym"], "BRK-B")
+        self.assertFalse(any(h["sym"] == "USD" for h in out))
+        self.assertFalse(any(h["sym"] == "GOOG" for h in out))
+
+
+class TreasuryAndFred(unittest.TestCase):
+    def test_treasury_csv(self):
+        text = "Date,1 Mo,3 Mo,6 Mo,1 Yr,2 Yr,5 Yr,10 Yr,30 Yr\n12/12/2026,4.1,4.0,3.9,3.8,3.6,3.7,4.1,4.6\n"
+        out = ts.parse_treasury_csv(text)
+        self.assertEqual(out["2026-12-12"], [4.0, 3.9, 3.6, 3.7, 4.1, 4.6])
+
+    def test_fred_csv_skips_missing(self):
+        dates, vals = ts.parse_fred_csv("observation_date,UNRATE\n2026-09-01,4.3\n2026-10-01,.\n2026-11-01,4.4\n")
+        self.assertEqual(dates, ["2026-09-01", "2026-11-01"])
+        self.assertEqual(vals, [4.3, 4.4])
+
+
+def _flow(tag, rows, unit="USD"):
+    return {tag: {"units": {unit: [{"start": s, "end": e, "val": v, "form": f, "filed": fd} for s, e, v, f, fd in rows]}}}
+
+
+class SecFundamentals(unittest.TestCase):
+    def facts(self):
+        g = {}
+        annual = [(f"{y - 1}-10-01", f"{y}-09-30", 100.0 * (y - 2020), "10-K", f"{y}-11-01") for y in range(2021, 2026)]
+        # Q1 FY2026 (Oct-Dec 2025) and the comparable Q1 FY2025
+        quarters = [("2025-10-01", "2025-12-31", 140.0, "10-Q", "2026-02-01"), ("2024-10-01", "2024-12-31", 110.0, "10-Q", "2025-02-01")]
+        g.update(_flow("Revenues", annual + quarters))
+        g.update(_flow("NetIncomeLoss", [(s, e, v / 10, f, fd) for s, e, v, f, fd in annual + quarters]))
+        g.update(_flow("EarningsPerShareDiluted", [(s, e, v / 100, f, fd) for s, e, v, f, fd in annual + quarters], "USD/shares"))
+        g["StockholdersEquity"] = {"units": {"USD": [{"end": "2025-12-31", "val": 900, "form": "10-Q", "filed": "2026-02-01"},
+                                                     {"end": "2025-09-30", "val": 800, "form": "10-K", "filed": "2025-11-01"}]}}
+        return {"us-gaap": g, "dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+            {"end": "2026-01-20", "val": 600, "accn": "a", "filed": "2026-02-01"}, {"end": "2026-01-20", "val": 400, "accn": "a", "filed": "2026-02-01"}]}}}}
+
+    def test_annual_columns_and_ttm(self):
+        out = ts.build_fin(self.facts(), {"filings": {"recent": {"form": ["10-Q"], "filingDate": ["2026-02-01"]}}}, "TEST")
+        self.assertEqual(out["years"], ["FY2021", "FY2022", "FY2023", "FY2024", "FY2025"])
+        rev = next(r for r in out["income"] if r[4] == "rev")[1]
+        self.assertEqual(rev, [100, 200, 300, 400, 500])
+        # TTM = FY2025 (500) + Q1 FY26 (140) - Q1 FY25 (110)
+        self.assertAlmostEqual(out["ttm"]["rev"], 530)
+        self.assertEqual(out["ttm"]["asOf"], "2025-12-31")
+        self.assertEqual(out["balanceLatest"]["eq"], 900)
+        self.assertEqual(out["sharesOut"], 1000)  # share classes summed
+
+    def test_restatement_uses_latest_filing(self):
+        f = self.facts()
+        f["us-gaap"]["Revenues"]["units"]["USD"].append({"start": "2024-10-01", "end": "2025-09-30", "val": 555, "form": "10-K/A", "filed": "2026-01-15"})
+        out = ts.build_fin(f, {}, "TEST")
+        self.assertEqual(next(r for r in out["income"] if r[4] == "rev")[1][-1], 555)
+
+    def test_form4(self):
+        xml = b"""<ownershipDocument><reportingOwner><reportingOwnerId><rptOwnerName>DOE JANE</rptOwnerName></reportingOwnerId>
+        <reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>CFO</officerTitle></reportingOwnerRelationship></reportingOwner>
+        <nonDerivativeTable><nonDerivativeTransaction><transactionDate><value>2026-11-03</value></transactionDate>
+        <transactionCoding><transactionCode>S</transactionCode></transactionCoding><transactionAmounts>
+        <transactionShares><value>1000</value></transactionShares><transactionPricePerShare><value>250.5</value></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode></transactionAmounts>
+        <postTransactionAmounts><sharesOwnedFollowingTransaction><value>5000</value></sharesOwnedFollowingTransaction></postTransactionAmounts>
+        </nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>"""
+        owner, role, txs = ts.parse_form4(xml)
+        self.assertEqual(owner, "Doe Jane")
+        self.assertEqual(role, "CFO")
+        self.assertEqual(txs[0]["type"], "Open-market sale")
+        self.assertEqual(txs[0]["shares"], 1000)
+
+
+class Options(unittest.TestCase):
+    def test_parse_cboe_and_max_pain(self):
+        today = dt.date(2026, 12, 14)
+        opts = []
+        for k, coi, poi in [(90, 10, 900), (100, 50, 50), (110, 900, 10)]:
+            opts.append({"option": f"SPY261218C{k * 1000:08d}", "iv": 0.2, "open_interest": coi, "volume": 1, "delta": 0.5})
+            opts.append({"option": f"SPY261218P{k * 1000:08d}", "iv": 0.3, "open_interest": poi, "volume": 2, "delta": -0.5})
+        opts.append({"option": "SPY261211C00100000", "iv": 0.2})  # expired, ignored
+        spot, exps = ts.parse_cboe({"data": {"current_price": 100, "options": opts}}, today)
+        self.assertEqual(spot, 100)
+        self.assertEqual(len(exps), 1)
+        e = exps[0]
+        self.assertEqual(e["days"], 4)
+        self.assertTrue(e["monthly"])
+        self.assertEqual(e["maxPain"], 100)
+        self.assertAlmostEqual(e["atmIV"], 25.0)
+        self.assertEqual(e["rows"][0]["c"]["iv"], 20.0)
+
+
+class CacheBehaviour(unittest.TestCase):
+    def test_stale_copy_served_when_source_fails(self):
+        c = ts.Cache(Path(tempfile.mkdtemp()))
+        self.assertEqual(c.get(("k",), 0, lambda: {"x": 1}), {"x": 1})
+
+        def boom():
+            raise ts.Upstream("down")
+        v = c.get(("k",), 0, boom)
+        self.assertEqual(v["x"], 1)
+        self.assertTrue(v["stale"])
+
+    def test_not_found_is_not_masked(self):
+        c = ts.Cache(Path(tempfile.mkdtemp()))
+
+        def nf():
+            raise ts.NotFound("nope")
+        with self.assertRaises(ts.NotFound):
+            c.get(("z",), 60, nf)
+
+
+R = lambda v: {"raw": v, "fmt": str(v)}
+
+
+class QuoteSummaryParsing(unittest.TestCase):
+    def test_unraw(self):
+        self.assertEqual(ts.unraw({"a": R(1.5), "b": {}, "c": [R(2)], "d": "x"}), {"a": 1.5, "b": None, "c": [2], "d": "x"})
+
+    def test_fund(self):
+        res = {
+            "quoteType": {"quoteType": "ETF"}, "price": {"regularMarketPrice": R(101.0), "longName": "Test ETF"},
+            "summaryDetail": {"navPrice": R(100.0), "yield": R(0.012), "totalAssets": R(5e11)},
+            "defaultKeyStatistics": {"fundInceptionDate": R(727660800), "beta3Year": R(1.0)},
+            "fundProfile": {"family": "Fam", "categoryName": "Large Blend", "legalType": "Exchange Traded Fund",
+                            "feesExpensesInvestment": {"annualReportExpenseRatio": R(0.0003), "annualHoldingsTurnover": R(0.02)}},
+            "topHoldings": {"stockPosition": R(0.99), "cashPosition": R(0.01),
+                            "holdings": [{"symbol": "AAPL", "holdingName": "Apple", "holdingPercent": R(0.07)}],
+                            "sectorWeightings": [{"technology": R(0.3)}, {"realestate": R(0.02)}],
+                            "equityHoldings": {"priceToEarnings": R(25.0)}, "bondRatings": [{"aaa": R(0.5)}]},
+            "fundPerformance": {"trailingReturns": {"asOfDate": R(1700000000), "oneYear": R(0.2), "fiveYear": R(0.14)},
+                                "trailingReturnsCat": {"oneYear": R(0.18)},
+                                "annualTotalReturns": {"returns": [{"year": "2024", "annualValue": R(0.25)}, {"year": "2023", "annualValue": R(0.26)}],
+                                                       "returnsCat": [{"year": "2024", "annualValue": R(0.21)}]},
+                                "riskOverviewStatistics": {"riskStatistics": [{"year": "5y", "alpha": R(-0.03), "beta": R(1.0), "stdDev": R(17.6)}],
+                                                           "riskStatisticsCat": [{"year": "5y", "stdDev": R(18.0)}]}},
+        }
+        p = ts.parse_summary(res, "TST")
+        f = p["fund"]
+        self.assertEqual(p["kind"], "ETF")
+        self.assertEqual(f["inception"], "1993-01-22")
+        self.assertAlmostEqual(f["expense"], 0.0003)
+        self.assertAlmostEqual(f["premium"], 0.01)
+        self.assertEqual(f["sectors"][0], {"k": "Technology", "w": 0.3})
+        self.assertEqual([a["year"] for a in f["annual"]], [2023, 2024])
+        self.assertEqual(f["annual"][1]["cat"], 0.21)
+        self.assertEqual(f["trailing"]["1Y"], 0.2)
+        self.assertEqual(f["trailingCat"]["1Y"], 0.18)
+        self.assertEqual(f["risk"][0]["cat"]["stdDev"], 18.0)
+        self.assertEqual(f["bond"]["ratings"][0]["k"], "AAA")
+
+    def test_equity(self):
+        res = {
+            "quoteType": {"quoteType": "EQUITY"},
+            "financialData": {"recommendationMean": R(1.9), "recommendationKey": "buy", "numberOfAnalystOpinions": R(40),
+                              "targetMeanPrice": R(250.0), "targetHighPrice": R(300.0), "targetLowPrice": R(180.0), "currentPrice": R(220.0)},
+            "recommendationTrend": {"trend": [{"period": "0m", "strongBuy": 10, "buy": 20, "hold": 8, "sell": 1, "strongSell": 1}]},
+            "upgradeDowngradeHistory": {"history": [
+                {"epochGradeDate": 1700000000, "firm": "A", "toGrade": "Buy", "fromGrade": "Hold", "action": "up", "currentPriceTarget": 260, "priorPriceTarget": 230},
+                {"epochGradeDate": 1710000000, "firm": "B", "toGrade": "Hold", "fromGrade": "Hold", "action": "main"}]},
+            "earningsTrend": {"trend": [{"period": "0q", "endDate": "2026-12-31", "earningsEstimate": {"avg": R(1.5), "numberOfAnalysts": R(30)},
+                                         "revenueEstimate": {"avg": R(1e11)}, "epsTrend": {"current": R(1.5), "90daysAgo": R(1.4)},
+                                         "epsRevisions": {"upLast30days": R(5), "downLast7Days": R(1)}}]},
+            "earningsHistory": {"history": [{"quarter": R(1727654400), "epsActual": R(1.2), "epsEstimate": R(1.1), "surprisePercent": R(0.09)}]},
+            "calendarEvents": {"earnings": {"earningsDate": [R(1769990400)]}, "exDividendDate": R(1765000000)},
+            "majorHoldersBreakdown": {"insidersPercentHeld": R(0.02), "institutionsPercentHeld": R(0.6), "institutionsCount": R(5000)},
+            "institutionOwnership": {"ownershipList": [{"organization": "Big Co", "pctHeld": R(0.08), "position": R(1e9), "reportDate": R(1727654400)}]},
+            "defaultKeyStatistics": {"shortPercentOfFloat": R(0.01), "forwardEps": R(7.0)},
+        }
+        p = ts.parse_summary(res, "TST")
+        a, e, h = p["analyst"], p["estimates"], p["holders"]
+        self.assertNotIn("fund", p)
+        self.assertEqual(a["n"], 40)
+        self.assertEqual(a["actions"][0]["firm"], "B")  # newest first
+        self.assertEqual(a["actions"][1]["pt"], 260)
+        self.assertEqual(a["trend"][0]["sb"], 10)
+        self.assertEqual(e["periods"][0]["eps"]["avg"], 1.5)
+        self.assertEqual(e["periods"][0]["revisions"]["down7"], 1)
+        self.assertEqual(e["next"]["earnings"], ["2026-02-02"])
+        self.assertEqual(e["history"][0]["surprise"], 0.09)
+        self.assertEqual(h["inst"][0]["name"], "Big Co")
+        self.assertEqual(p["stats"]["shortFloat"], 0.01)
+
+    def test_qx(self):
+        j = {"quoteResponse": {"result": [{"symbol": "VOO", "netAssets": 7e11, "netExpenseRatio": 0.03, "firstTradeDateMilliseconds": 1283265000000}]}}
+        q = ts.parse_qx(j)["VOO"]
+        self.assertAlmostEqual(q["netExpenseRatio"], 0.0003)
+        self.assertEqual(q["first"], "2010-08-31")
+
+class Robustness(unittest.TestCase):
+    def test_ivv_quoted_header_and_bom(self):
+        rows = ['"Ticker","Name","Sector","Asset Class","Market Value","Weight (%)","Notional Value"']
+        rows += [f'"T{i}","CO {i} INC","Industrials","Equity","1","{1 - i * 0.001:.3f}","1"' for i in range(120)]
+        rows += ['"XTSLA","BLK CSH FND TREASURY SL AGENCY","Cash and/or Derivatives","Money Market","1","0.1","1"', '"-","USD CASH","Cash","Cash","1","0.01","1"']
+        text = "\ufeffiShares Core S&P 500 ETF\nFund Holdings as of,\"Dec 12, 2026\"\n\n" + "\n".join(rows)
+        as_of, out = ts.parse_ivv(text)
+        self.assertEqual(as_of, "2026-12-12")
+        self.assertEqual(len(out), 120)
+        self.assertEqual(out[0]["sym"], "T0")
+
+    def test_ivv_html_is_reported(self):
+        with self.assertRaises(ts.Upstream):
+            ts.parse_ivv("<!DOCTYPE html><html>blocked</html>")
+
+    def test_full_history_requests_by_date(self):
+        seen = []
+        orig = ts.get_json
+        ts.get_json = lambda url, *a, **k: seen.append(url) or {"chart": {"result": [{"meta": {}, "timestamp": []}]}}
+        try:
+            ts.yahoo_chart("SPY", "max", "1d")
+            ts.yahoo_chart("SPY", "10y", "1d")
+        finally:
+            ts.get_json = orig
+        self.assertIn("period1=0", seen[0])
+        self.assertNotIn("range=max", seen[0])
+        self.assertIn("range=10y", seen[1])
+
+    def test_sec_identity_from_git(self):
+        orig_git, orig_ua, orig_cfg = ts._git, ts.SEC_UA, ts.CONFIG_FILE
+        ts.SEC_UA, ts.CONFIG_FILE = "", Path(tempfile.mkdtemp()) / "config.json"
+        ts._git = lambda k: {"user.name": "Jane Doe", "user.email": "jane@example.com"}[k]
+        try:
+            self.assertEqual(ts.resolve_sec_ua(interactive=False), "git config")
+            self.assertEqual(ts.SEC_UA, "Jane Doe jane@example.com")
+        finally:
+            ts._git, ts.SEC_UA, ts.CONFIG_FILE = orig_git, orig_ua, orig_cfg
+
+
+def make_xlsx(rows):
+    """Minimal .xlsx with shared strings (text) and numeric cells, like State Street's file."""
+    import zipfile
+    strings, sheet = [], []
+    for ri, row in enumerate(rows, 1):
+        cells = []
+        for ci, v in enumerate(row):
+            ref = chr(65 + ci) + str(ri)
+            if isinstance(v, (int, float)):
+                cells.append(f'<c r="{ref}"><v>{v}</v></c>')
+            else:
+                strings.append(v)
+                cells.append(f'<c r="{ref}" t="s"><v>{len(strings) - 1}</v></c>')
+        sheet.append(f'<row r="{ri}">{"".join(cells)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    esc = lambda x: x.replace("&", "&amp;").replace("<", "&lt;")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/sharedStrings.xml", f'<sst {ns}>' + "".join(f"<si><t>{esc(x)}</t></si>" for x in strings) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {ns}><sheetData>' + "".join(sheet) + "</sheetData></worksheet>")
+    return buf.getvalue()
+
+
+import io  # noqa: E402
+
+
+class UniverseSources(unittest.TestCase):
+    def test_spy_xlsx(self):
+        rows = [["Fund Name:", "SPDR® S&P 500® ETF Trust"], ["Ticker Symbol:", "SPY"], ["Holdings:", "As of 12-Dec-2026"], [],
+                ["Name", "Ticker", "Identifier", "SEDOL", "Weight", "Sector", "Shares Held", "Local Currency"],
+                ["NVIDIA CORP", "NVDA", "67066G104", "2379504", 7.9, "Information Technology", 1, "USD"],
+                ["ALPHABET INC CL A", "GOOGL", "x", "x", 3.1, "Communication Services", 1, "USD"],
+                ["ALPHABET INC CL C", "GOOG", "x", "x", 2.5, "Communication Services", 1, "USD"],
+                ["BERKSHIRE HATHAWAY INC CL B", "BRK.B", "x", "x", 1.6, "Financials", 1, "USD"]]
+        rows += [[f"COMPANY {i} INC", f"C{i}", "x", "x", 0.1, "Industrials", 1, "USD"] for i in range(110)]
+        rows += [["US DOLLAR", "CASH_USD", "", "", 0.05, "", 1, "USD"], ["Past performance is no guarantee…"]]
+        as_of, out = ts.parse_spy_xlsx(make_xlsx(rows))
+        self.assertEqual(as_of, "2026-12-12")
+        self.assertEqual([o["sym"] for o in out[:3]], ["NVDA", "GOOGL", "BRK-B"])
+        self.assertAlmostEqual(out[1]["weight"], 5.6)
+        self.assertEqual(out[1]["name"], "Alphabet Inc")
+        self.assertEqual(out[1]["sector"], "Communication Services")
+        self.assertEqual(len(out), 113)
+
+    def test_wiki_table(self):
+        row = lambda t, n, s: f'<tr><td><a href="x">{t}</a></td><td><a>{n}</a></td><td>{s}</td><td>Sub</td></tr>'
+        page = '<table class="wikitable" id="constituents"><tbody><tr><th>Symbol</th></tr>' + \
+            "".join(row(f"T{i}", f"Co {i} &amp; Sons", "Industrials") for i in range(450)) + row("BRK.B", "Berkshire", "Financials") + "</tbody></table>"
+        out = ts.parse_wiki_constituents(page)
+        self.assertEqual(out[0], ("T0", "Co 0 & Sons", "Industrials"))
+        self.assertEqual(out[-1][0], "BRK.B")
+
+    def test_fallback_order(self):
+        calls = []
+        def boom(name):
+            def f():
+                calls.append(name)
+                raise ts.Upstream(name + " down")
+            return f
+        orig = (ts.universe_spy, ts.universe_ivv, ts.universe_wiki, ts.CACHE)
+        ts.universe_spy, ts.universe_ivv = boom("spy"), boom("ivv")
+        ts.universe_wiki = lambda: {"asOf": None, "source": "wiki", "holdings": [1]}
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        try:
+            self.assertEqual(ts.universe()["source"], "wiki")
+            self.assertEqual(calls, ["spy", "ivv"])
+        finally:
+            ts.universe_spy, ts.universe_ivv, ts.universe_wiki, ts.CACHE = orig
+
+
+if __name__ == "__main__":
+    unittest.main()

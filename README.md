@@ -1,10 +1,11 @@
-# No-key market terminal
+# BloombergTerminal
 
-A keyboard-first, Bloomberg-style market workstation that runs in your browser. It uses real
-market data with no API keys, no accounts and nothing to install beyond Python 3.
+A keyboard-first, Bloomberg-style market workstation that runs in your browser. It covers stocks,
+ETFs, indices, currencies, commodities, futures, crypto, rates and the economy with real data, with no API
+keys, no accounts and nothing to install beyond Python 3.
 
-- `market-terminal.html`: the whole UI in one file (React and Babel from a CDN, canvas charts)
-- `terminal_server.py`: a small local helper, Python standard library only, that fetches the data
+- `market-terminal.html`: the whole UI in one self-contained file (React and charts bundled in, no CDN)
+- `terminal_server.py`: a small local helper, Python standard library only, that fetches and caches the data
 
 ## Quick start
 
@@ -13,109 +14,179 @@ python3 terminal_server.py            # Windows: py terminal_server.py
 ```
 
 Keep both files in the same folder. The script starts a server on `http://127.0.0.1:8765` and
-opens it in your browser. The first load takes a few seconds while about 25 tickers download.
-Press `Ctrl+C` to stop.
+opens it in your browser. The first load takes a few seconds while the watchlist, the S&P 500 top 10
+and the model portfolio download. Press `Ctrl+C` to stop.
 
 Optional settings:
 
 ```bash
 export SEC_USER_AGENT="Your Name you@email.com"   # the SEC asks automated clients to identify themselves
 export TERMINAL_PORT=8765                         # if busy, the script tries the next 9 ports
+export MT_HOME=~/.market-terminal                 # where the disk cache lives
 python3 terminal_server.py --no-browser           # don't open a browser tab
 ```
 
-Set `SEC_USER_AGENT` before you rely on `FA` or `DES`. The built-in default is a placeholder,
-and the SEC may block requests that use it.
+SEC EDGAR (used by `FA`, `CF`, `INS` and the valuation in `DES`/`RV`) requires a name and email
+in each request. The server sets this up automatically: it uses `SEC_USER_AGENT` if set, otherwise a
+saved setting, otherwise your git `user.name` and `user.email`, and if none exist it asks once in the
+terminal and saves the answer to `~/.market-terminal/config.json`. It's only sent to sec.gov.
 
-If you open `market-terminal.html` directly, without the server, it runs in **simulated mode**.
-The bottom bar shows `SIMULATED` and every number comes from a seeded local engine.
+If you open `market-terminal.html` directly, without the server, it runs in **simulated mode**:
+prices come from a seeded local engine so charts, comparisons and the ETF screen still work offline,
+and the tabs that need real data say so.
 
 ## Data sources
 
 | Data | Source | Notes |
 |---|---|---|
-| Prices, daily history (10 years), 1D/5D intraday | Yahoo Finance v8 chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. |
-| Headlines | Yahoo Finance per-symbol RSS | Headline, summary and a link to the full article |
-| Treasury curve | U.S. Treasury daily par yield curve (CSV, XML as backup) | End of day: 3M, 6M, 2Y, 5Y, 10Y, 30Y |
-| Financial statements | SEC EDGAR XBRL company facts (annual 10-K) | U.S. filers only, so no ETFs, indices, FX or most non-U.S. listings |
-| Option chains | Cboe delayed quotes | Bid, ask, last, IV, volume, open interest and delta |
+| Prices, 10-year daily history, dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. |
+| Ticker search | Yahoo Finance search | Powers the command-line suggestions |
+| Headlines | Yahoo Finance per-symbol RSS | |
+| ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does |
+| ETF assets, expense ratios, yields; crypto market caps | Yahoo Finance batch quote | Ranks the largest ETFs live |
+| Futures curves | Yahoo Finance, one request per listed contract month | Delayed settlement prices |
+| S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged |
+| Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
+| Economic indicators | FRED (St. Louis Fed) public CSV | No key needed |
+| Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
+| Option chains | Cboe delayed quotes | Bid, ask, IV, volume, open interest, Greeks |
 
-The browser can't call these sites directly because they don't send CORS headers, so the
-server fetches them and caches results in memory.
+The browser can't call these sites directly because they don't send CORS headers, so the server
+fetches them. Results are cached in memory and on disk. If a source is down, the last good copy is
+served and marked stale.
 
-## Layout
+## How it works
 
-| Area | Contents |
-|---|---|
-| Top bar | `TERMINAL` badge, command line with autocomplete and history, NYSE open/closed, NY / LDN / TYO / UTC clocks |
-| 1 WORLD MARKETS | Watchlist grouped into AMERICAS, EUROPE, ASIA-PACIFIC, RATES & FX and US EQUITIES. Prices flash green or red on each update. Click a row to load the ticker. |
-| 2 WORKSPACE VIEWPORT | The `GP` chart by default, or `DES`, `FA`, `OMON`, `RV`, `YCRV`, `CORR` or `PORT` |
-| 3 NEWS | Headlines for the active ticker or a MACRO feed. Click one to open the summary and link. |
-| 4 BACKTEST & RISK | STRAT vs buy-and-hold metrics, and a cumulative-return or drawdown chart with hover readout |
-| Bottom bar | Data mode, last quote time, pause button, CSV import, messages and the F-key shortcuts |
+Type any ticker and press Enter: a stock, ETF, index, currency (`EURUSD`), commodity (`GOLD`, `WTI`)
+or crypto (`BTC-USD`). Everything else is five buttons at the top right, each a screen with tabs:
 
-## Commands
-
-Commands are case-insensitive. The function can go before or after the ticker, so `AAPL DES` works too.
-
-| Command | What it does | Example |
+| Screen | Open with | Tabs |
 |---|---|---|
-| `<TICKER>` | Sets the active ticker across the chart, news and backtest | `NVDA` |
-| `GP <T> [TF]` | Price chart with SMA50/SMA200, volume and a crosshair. TF: `1D 5D 1M 3M 6M YTD 1Y 2Y 5Y` | `GP MSFT 2Y` |
-| `DES <T>` | Price stats, valuation, profile (SEC industry, HQ, fiscal year end), 2-year beta vs SPY, 52-week range | `DES AAPL` |
-| `FA <T>` | Income statement, balance sheet and cash flow for the last 4 fiscal years, with YoY changes | `FA NVDA` |
-| `OMON <T>` | Calls, strike and puts around the money, with expiry tabs, ATM IV and put/call ratios | `OMON SPY` |
-| `RV <T1> <T2> …` | Side-by-side multiples, margins and returns. Best value in each column is highlighted. | `RV MSFT AAPL GOOGL` |
-| `YCRV` | Treasury curve vs 1 month and 1 year ago, tenor changes, and the 2s10s, 3M10Y, 5s30s, 2s5s10s and 2s30s spreads | `YCRV` |
-| `CORR [T1 T2 …]` | Daily log-return correlation heatmap over 3M to 5Y, with a default cross-asset set | `CORR SPY TLT GLD` |
-| `BT <T> <SMA\|RSI\|MACD>` | Runs a backtest in pane 4 | `BT SPY SMA` |
-| `PORT` | Portfolio with P&L, weights, 1-year vol, beta vs SPY and 1-day VaR | `PORT` |
-| `PORT ADD <T> <SH> [COST]` | Adds a position, averaging the cost if you already hold it. Cost defaults to the last price. | `PORT ADD AAPL 10 190` |
-| `PORT DEL <T>` / `PORT CLEAR` | Removes one position or all of them | `PORT DEL AAPL` |
-| `CSV [T]` / `CSV CLEAR <T>` | Loads a local `Date,Open,High,Low,Close,Volume` file for a ticker, or reverts it | `CSV AAPL` |
-| `LIVE [ON\|OFF]` | Pauses or resumes quote polling | `LIVE OFF` |
-| `NEWS [T]` | Focuses the news pane on a ticker | `NEWS TSLA` |
-| `HELP` | Lists commands and shortcuts | `HELP` |
+| **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview · Chart · Financials · Analysts · Ownership · Dividends · Filings · Options · Backtest (stocks; ETFs and others show the tabs that apply) |
+| **Compare** | `COMP VOO QQQ SCHD`, or COMPARE ▸ on a security | Summary · Growth · Annual · Rolling · Drawdown · Holdings · Valuation |
+| **Markets** | `MKTS` or F2 | Indices · Sectors · Rates · Currencies · Commodities · Crypto · Economy |
+| **ETFs** | `ETF` or F3 | Largest · U.S. equity · Sectors · Factor & theme · International · Fixed income · Commodities · Currencies · Crypto, each as a table, risk/return chart, year-by-year ranking or growth chart |
+| **Portfolio** | `PORT` or F4 | Holdings · Risk · Events |
 
-Aliases: `EURUSD`, `USDJPY`, `TNX`/`US10Y`, `NKY`/`N225`, `UKX`/`FTSE`, `SX5E`/`STOXX`, `GOOG`, `FB`.
-Any other Yahoo symbol works as typed, for example `BRK-B`, `^GSPC` or `GC=F`.
+The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
+Click any row in any table to open that security.
+
+### What each tab shows
+
+- **Overview:** stocks get price and returns, TTM valuation, profile, analyst consensus and target,
+  forward P/E, next earnings, short interest and calendar-year returns vs the S&P 500. ETFs get fees and
+  yearly cost per $10K, AUM, yield, NAV premium/discount, returns vs category and S&P 500 out to since
+  inception, risk vs category, allocation, sectors, bond duration and credit, top holdings.
+- **Chart:** candles or line, 1 day to 10 years, moving averages, Bollinger bands, log scale, volume /
+  RSI / MACD panel.
+- **Financials:** income statement, balance sheet and cash flow for 5 fiscal years plus TTM, with
+  growth rates and margins.
+- **Analysts:** consensus rating and how it changed, price targets on a chart, every rating change,
+  EPS and revenue estimates, revisions and earnings surprises.
+- **Ownership:** institutional and fund holders, insider ownership, short interest, insider trades.
+- **Dividends**, **Filings** (SEC, with links), **Options** (chain with Greeks), **Backtest**
+  (moving-average, RSI or MACD rule vs buy-and-hold).
+- **Compare:** trailing and since-inception returns, 20 risk measures over the common history or 1–20
+  years, growth of $10K, calendar years, rolling returns, drawdowns and recovery times, holdings
+  overlap and sector mix for funds, and a valuation table for stocks.
+
+### Optional shortcuts
+
+Bloomberg-style codes jump straight to a tab, but nothing requires them:
+
+| Code | Opens |
+|---|---|
+| `DES` `GP` `FA` `ANR` `EE` `HDS` `INS` `DVD` `CF` `OMON` `BT` + ticker | Security on that tab (`GP AAPL MSFT` opens Compare) |
+| `WEI` `SECT` `YCRV` `WCRS` `CMDTY` `CRYPTO` `ECO` | Markets on that tab |
+| `RV [T…]` | Compare's valuation tab; with one stock, its largest same-sector peers |
+| `RISK [BENCH]`, `EVTS` | Portfolio's risk or events tab |
+| `PORT BUY\|SELL <T> <SH> [PX]`, `PORT DEL <T>`, `PORT RESET`, `PORT CLEAR` | Record trades (realized P&L at average cost) |
+| `BT <T> SMA 20 100`, `BT <T> RSI 14 30 70` | Backtest with parameters |
+| `EXPORT`, `REFRESH`, `LIVE OFF`, `HELP` | Download the current table, refresh, pause, help |
+
+A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffix: `EE US`.
+
+## Defaults, and why
+
+| Default | Rule |
+|---|---|
+| Watchlist | Each region's headline index, the 10-year Treasury yield, the dollar index, EUR/USD, USD/JPY, gold, WTI crude and bitcoin; the five largest ETFs by live AUM; the S&P 500 top 10 by index weight |
+| ETF screen | The largest, most liquid U.S.-listed ETFs in each category; the Largest tab ranks them by live AUM |
+| Compare from a security | For an ETF, the two largest funds in its category; otherwise the S&P 500 (`SPY`) |
+| Markets | Each market's headline benchmark; G10 and major emerging currencies; the main energy, metal, grain, soft and livestock futures; the ten largest crypto assets; the 11 sector SPDRs; 14 FRED economic series |
+| Model portfolio | $100,000 in the S&P 500 top 10 in proportion to index weight, bought 252 trading days ago |
+| Benchmark | `SPY` (S&P 500) for beta, relative returns and portfolio comparison |
 
 ## Keyboard
 
 | Key | Action |
 |---|---|
-| `ESC` or `/` | Focus the command line (`ESC` also closes pop-ups and clears the input) |
-| `↑` / `↓` | Step through command history (saved in the browser) |
-| `TAB` | Complete the first matching hint |
-| `ENTER` | Run the command |
-| `F1`–`F5` | HELP · MKTS · FA · OMON · YCRV |
+| `ESC` or `/` | Focus the command line (`ESC` also closes pop-ups) |
+| `↑` / `↓` | Command history (or move through the watchlist when it's focused) |
+| `TAB` | Complete the first suggestion |
+| `F1`–`F5` | Help · Markets · ETFs · Portfolio · Refresh |
 
-## Backtest method
+## Methodology
 
-- **Signals:** SMA is long when SMA50 > SMA200. RSI uses Wilder RSI(14), buys below 30 and sells above 70. MACD is long when the 12/26 line is above its 9-period signal.
-- **Execution:** long or flat only. The signal is set at the close and the position is held from the next bar, so there's no look-ahead. Each position change costs 5 bp.
-- **Data:** split-adjusted daily closes over up to 10 years. This is price return only, so dividends are excluded.
-- **Metrics:** total return, CAGR, volatility, Sharpe and Sortino (rf = 0), max drawdown, Calmar, 1-day historical VaR 95%, win rate (per closed trade), trade count, the end value of $10K, and the current signal (BUY or SELL if it flipped today, otherwise LONG or FLAT). Buy-and-hold is measured over the same window.
+- **Prices:** charts use split-adjusted closes. Returns, comparisons, risk and backtests use
+  dividend-adjusted closes (total return) where Yahoo provides them.
+- **Valuation:** TTM = last fiscal year + current year-to-date − prior year-to-date, from 10-K and
+  10-Q XBRL data. Restated figures use the latest filing. Share count sums all share classes.
+- **Backtest:** long or flat. The signal is set at the close and the position is held from the next
+  bar, so there's no look-ahead. Each position change costs 5 bp. Metrics: total return, CAGR,
+  volatility, Sharpe and Sortino, max drawdown, Calmar, 1-day VaR and CVaR 95%, win rate, trades,
+  time in market.
+- **Options:** exchange Greeks are used when Cboe provides them, otherwise Black-Scholes-Merton with
+  the Treasury rate and the stock's dividend yield. If no chain exists, the Options tab shows a
+  modeled chain clearly marked **MODELED**.
+- **Fund comparisons:** risk statistics use month-end total returns, the convention fund-rating
+  services use. Sharpe and Sortino subtract the current 3-month T-bill yield. Alpha is Jensen's alpha
+  against SPY. Capture ratios compare geometric average returns in up and down months for SPY.
+  Since-inception figures start at the first price Yahoo has, which for most ETFs is the launch date.
+- **Holdings overlap:** Yahoo publishes each fund's top holdings (usually ten), so overlap is measured
+  on those and is a lower bound.
+- **Risk:** risk contribution uses the Euler decomposition, so contributions sum to total volatility.
+  Scenarios scale each holding by its beta to SPY.
+
+## Development
+
+```bash
+npm install
+npm run build     # bundles src/ into market-terminal.html
+npm test          # JS analytics tests + Python server tests (no network)
+```
+
+| Path | Contents |
+|---|---|
+| `src/main.jsx` | App shell: the five screens, command router, keyboard, persistence |
+| `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, …) |
+| `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), command parser, defaults (`universe.js`), simulator |
+| `tests/` | `analytics.test.mjs` and `test_server.py` |
 
 ## Known limits
 
-- Yahoo's endpoint is unofficial and can be delayed, rate-limited or changed without notice.
-- Ratios in `DES` and `RV` use the **last fiscal year** from 10-K data, not the trailing twelve months. There's no forward P/E or analyst consensus.
-- Company descriptions are bundled reference text for about 20 well-known tickers. Other equities show their SEC industry classification instead.
-- If Cboe has no chain for a ticker, `OMON` shows Black-Scholes prices around the real spot price, clearly marked **MODELED**.
-- Any ticker that fails to load shows a red **SIM** or **SIMULATED** label wherever it appears.
-- The Treasury curve is end of day. The server caches data in memory only, so it starts cold each time you run it.
-- The UI loads React, ReactDOM and Babel from `cdn.jsdelivr.net`, so the page needs internet even in simulated mode.
+- Yahoo's endpoints are unofficial and can be delayed, rate-limited or changed without notice.
+- Analyst ratings, estimates, fund profiles and holdings depend on Yahoo's quoteSummary endpoint and its
+  session token. If Yahoo changes it, those views say so and the rest keeps working.
+- The Commodities tab uses continuous front-month futures, so long-period returns include roll jumps;
+  the ETF screen's commodity funds show investable returns.
+- Without the data server, prices are simulated and the tabs that need real data (analysts, fund
+  holdings, filings, ownership, economy) say so instead of showing made-up numbers.
+- SEC data covers U.S. filers. ETFs, indices, FX and most foreign listings have no statements.
+- The Treasury curve and FRED series are end of day or lower frequency.
+- Anything that fails to load is labelled **SIM** wherever it appears, never silently mixed in.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Bottom bar says `SIMULATED` | The page couldn't reach the server. Open it through `http://127.0.0.1:8765`, not by double-clicking the file. |
+| Bottom bar says `SIMULATED PRICES` | Open the page through `http://127.0.0.1:8765`, not by double-clicking the file. |
 | `NO DATA FOR XYZ` | Check the Yahoo symbol format, for example `BRK-B`, `^GSPC` or `EURUSD=X`. |
-| `FA` shows "No SEC financials" | The ticker isn't a U.S. 10-K filer, or the SEC blocked the request. Set `SEC_USER_AGENT`. |
-| Quotes stop updating | Yahoo may be rate-limiting you. Check the server terminal for errors, wait a minute, then try `LIVE ON`. |
-| Blank page with a CDN error | The page couldn't load React from `cdn.jsdelivr.net`. Check your connection. |
+| SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
+| `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |
+| Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token or changed the endpoint. Restart the server; it fetches a new token. |
+| Data looks old or marked stale | A source was unreachable and the cached copy was used. Try `REFRESH` later. |
+| Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then `LIVE ON`. |
 
 All data is for information only and is not investment advice.
 
