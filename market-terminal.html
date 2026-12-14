@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TERMINAL · No-Key Market Workstation</title>
+<style>
+*{box-sizing:border-box}
+html,body,#root{height:100%;margin:0;background:#000;color:#fff}
+body{font-family:"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;font-size:12px;overflow:hidden;-webkit-font-smoothing:antialiased}
+#boot{padding:20px;color:#FF9900}
+button{font-family:inherit}
+.app{display:grid;grid-template-rows:32px minmax(0,1fr) 22px;height:100vh}
+/* top bar */
+.top{display:flex;align-items:center;gap:8px;padding:0 6px;border-bottom:1px solid #FF9900;min-width:0}
+.badge{background:#FF9900;color:#000;font-weight:700;padding:2px 7px;letter-spacing:2px;flex:none}
+.cmdwrap{position:relative;flex:1 1 520px;max-width:640px;min-width:180px;display:flex;align-items:center;border:1px solid #666;height:22px}
+.cmdwrap.f{border-color:#FF9900}
+.prompt{color:#FF9900;padding:0 6px;white-space:nowrap;flex:none}
+.cmd{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font:inherit;text-transform:uppercase;height:100%;caret-color:#FF9900}
+.hints{position:absolute;top:21px;left:-1px;right:-1px;background:#000;border:1px solid #FF9900;z-index:30;max-height:340px;overflow:auto}
+.hint{display:flex;gap:12px;padding:2px 6px;cursor:pointer;white-space:nowrap}
+.hint b{color:#FF9900;font-weight:400;min-width:190px}
+.hint span{color:#888;overflow:hidden;text-overflow:ellipsis}
+.hint:hover{background:#FF9900}.hint:hover b,.hint:hover span{color:#000}
+.clocks{margin-left:auto;display:flex;gap:14px;white-space:nowrap;flex:none}
+.clk b{color:#FF9900;font-weight:400;margin-right:5px}
+.mkt{padding:0 5px;border:1px solid currentColor;font-size:11px}
+/* grid */
+.grid{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.48fr);grid-template-rows:minmax(0,1.32fr) minmax(0,1fr);gap:2px;padding:2px;min-height:0}
+.pane{border:1px solid #666;display:flex;flex-direction:column;min-height:0;min-width:0;background:#000}
+.pane.act{border-color:#FF9900}
+.ph{display:flex;align-items:center;gap:6px;height:20px;border-bottom:1px solid #333;padding:0 4px 0 0;flex:none;white-space:nowrap;overflow:hidden}
+.pn{background:#FF9900;color:#000;padding:0 5px;font-weight:700;height:100%;display:flex;align-items:center}
+.pane:not(.act) .pn{background:#666}
+.pt{color:#FF9900;font-weight:700;letter-spacing:.5px}
+.pctx{color:#fff}
+.sp{flex:1}
+.pb{flex:1;min-height:0;overflow:auto;position:relative;display:flex;flex-direction:column}
+.pb>*{flex:none}
+.fill{flex:1 1 auto!important;min-height:0;display:flex;flex-direction:column}
+.cvhost{position:relative;flex:1;min-height:60px}
+.cvwrap{position:absolute;inset:0;overflow:hidden}
+canvas{display:block;cursor:crosshair}
+.sub{display:flex;gap:6px;align-items:center;padding:2px 4px;border-bottom:1px solid #222;flex-wrap:wrap;flex:none;min-height:21px}
+.btn{background:#000;color:#aaa;border:1px solid #444;font-size:11px;padding:0 5px;height:17px;line-height:15px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#FF9900;color:#fff}
+.btn.on{background:#FF9900;color:#000;border-color:#FF9900}
+.sw{display:inline-block;width:8px;height:8px;margin-right:4px;vertical-align:middle}
+/* tables */
+table.t{border-collapse:collapse;width:100%}
+.t th{color:#888;text-align:right;position:sticky;top:0;background:#000;font-weight:400;border-bottom:1px solid #444;padding:2px 6px;white-space:nowrap;z-index:1}
+.t td{padding:1px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid #121212}
+.t .l{text-align:left}.t .c{text-align:center}
+.t tr.click{cursor:pointer}
+.t tr.click:hover td{background:#1f1500}
+.t tr.sel td{background:#2b1d00}
+.t tr.grp td{color:#FF9900;font-weight:700;text-align:left;border-bottom:1px solid #333;padding-top:5px;letter-spacing:.5px}
+.t tr.tot td{border-top:1px solid #FF9900;color:#FF9900;font-weight:700}
+.t tr.key td{color:#fff;font-weight:700}
+.t td.dimc{color:#aaa}
+.pos{color:#00FF00}.neg{color:#FF3333}.amb{color:#FF9900}.mut{color:#666}.dim{color:#aaa}.b{font-weight:700}.w{color:#fff}
+.big{font-size:15px}
+.flu{animation:fu .9s ease-out}.fld{animation:fd .9s ease-out}
+@keyframes fu{from{background:#006600}to{background:transparent}}
+@keyframes fd{from{background:#660000}to{background:transparent}}
+.empty{padding:20px;color:#888}
+.note{color:#666;padding:4px 6px;font-size:11px;flex:none}
+/* DES */
+.desh{display:flex;gap:10px;align-items:baseline;padding:6px;border-bottom:1px solid #222;flex-wrap:wrap}
+.desg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:2px 14px;padding:6px}
+.kvh{color:#FF9900;border-bottom:1px solid #444;margin:4px 0 2px;font-weight:700}
+.kvr{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dotted #1d1d1d;padding:1px 0}
+.kvr span:first-child{color:#888}
+.descr{color:#ddd;line-height:1.45;padding:2px 0 6px}
+.rng{position:relative;height:6px;background:#222;margin:8px 0 2px}
+.rng i{position:absolute;top:-3px;width:2px;height:12px;background:#FF9900}
+/* BT */
+.bt{display:flex;flex:1;min-height:0}
+.btl{flex:0 0 auto;overflow:auto;border-right:1px solid #222}
+.btr{flex:1;display:flex;flex-direction:column;min-width:0}
+/* OMON */
+.om td.k{color:#FF9900;font-weight:700;text-align:center;background:#0d0d0d;border-left:1px solid #333;border-right:1px solid #333}
+.om td.itm{background:#141008}
+.om tr.atm td{border-top:1px solid #FF9900;border-bottom:1px solid #FF9900}
+.om th.cs{color:#FF9900;text-align:center;border-bottom:1px solid #333}
+/* news */
+.nw td{border-bottom:1px solid #141414;vertical-align:top}
+.nw td.h{white-space:normal;text-align:left;color:#fff;line-height:1.3}
+.nw tr.click:hover td.h{color:#FF9900}
+.src{color:#FF9900}
+/* bottom */
+.bottom{display:flex;align-items:center;gap:10px;padding:0 6px;border-top:1px solid #666;font-size:11px;white-space:nowrap;overflow:hidden;min-width:0}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#00FF00;margin-right:5px;box-shadow:0 0 6px #00FF00}
+.lb{color:#00FF00}
+.msg{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sk{cursor:pointer;color:#FF9900;border:0;background:none;font-size:11px;padding:0 2px}
+.sk span{color:#fff;margin-left:4px}
+.sk:hover span{color:#FF9900}
+.shorts{margin-left:auto;display:flex;gap:10px;flex:none}
+/* modal */
+.modalbg{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:50}
+.modal{background:#000;border:1px solid #FF9900;width:min(780px,94vw);max-height:86vh;display:flex;flex-direction:column}
+.mh{display:flex;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid #FF9900}
+.mb{padding:10px 12px;overflow:auto;line-height:1.5}
+.mb p{margin:0 0 10px;color:#ddd}
+.mb h3{color:#FF9900;font-size:12px;margin:12px 0 4px}
+.disc{color:#666;border-top:1px solid #333;padding-top:6px;font-size:11px}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#000}::-webkit-scrollbar-thumb{background:#333}::-webkit-scrollbar-thumb:hover{background:#FF9900}
+@media (max-width:980px){
+ body{overflow:auto}
+ .app{height:auto;min-height:100vh;grid-template-rows:auto auto 22px}
+ .top{flex-wrap:wrap;padding:4px 6px;height:auto}
+ .clocks{margin-left:0;flex-wrap:wrap}
+ .grid{grid-template-columns:minmax(0,1fr);grid-template-rows:380px 480px 320px 440px}
+ .shorts{display:none}
+}
+</style>
+</head>
+<body>
+<div id="root"><div id="boot">LOADING TERMINAL…</div></div>
+<script src="https://cdn.jsdelivr.net/npm/react@18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.24.7/babel.min.js"></script>
+<script>
+if(!window.React||!window.ReactDOM||!window.Babel){document.getElementById('boot').textContent='Could not load React/Babel from the CDN (cdn.jsdelivr.net). Check the network connection and reload.';}
+</script>
+<script type="text/babel" data-presets="react">
+const {useState,useEffect,useRef,useMemo,useCallback,useLayoutEffect}=React;
+const MONO='"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace';
+const API_BASE=location.protocol.startsWith('http')?'':'http://127.0.0.1:8765';
+let MODE='SIM';
+const REAL={fin:{},finErr:{},curve:null,curveErr:null,miss:new Set(),failed:new Set(),bootErr:null,bootWarn:null,lastPoll:null};
+async function api(path,ms=30000){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);try{const r=await fetch(API_BASE+path,{cache:'no-store',signal:ctl.signal});let j=null;try{j=await r.json();}catch(e){}if(!r.ok||!j||j.error)throw new Error((j&&j.error)||('HTTP '+r.status));return j;}catch(e){if(e.name==='AbortError')throw new Error('timed out');throw e;}finally{clearTimeout(t);}}
+const C={amber:'#FF9900',white:'#FFFFFF',gray:'#666666',up:'#00FF00',dn:'#FF3333',grid:'#171717',axis:'#333333',s50:'#33CCFF',s200:'#CC66FF'};
+
+/* ================= SEEDED RNG + MATH ================= */
+function xmur3(s){let h=1779033703^s.length;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),3432918353);h=(h<<13)|(h>>>19);}return function(){h=Math.imul(h^(h>>>16),2246822507);h=Math.imul(h^(h>>>13),3266489909);return (h^=h>>>16)>>>0;};}
+function mulberry32(a){return function(){a|=0;a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};}
+const rng=s=>mulberry32(xmur3(s)());
+function gauss(r){let u=0,v=0;while(u===0)u=r();while(v===0)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
+function std(a){if(a.length<2)return 0;const m=mean(a);let s=0;for(const x of a)s+=(x-m)*(x-m);return Math.sqrt(s/(a.length-1));}
+function pearson(a,b){const n=Math.min(a.length,b.length);if(n<3)return NaN;let ma=0,mb=0;for(let i=0;i<n;i++){ma+=a[i];mb+=b[i];}ma/=n;mb/=n;let sab=0,saa=0,sbb=0;for(let i=0;i<n;i++){const x=a[i]-ma,y=b[i]-mb;sab+=x*y;saa+=x*x;sbb+=y*y;}return saa&&sbb?sab/Math.sqrt(saa*sbb):NaN;}
+const uniq=a=>[...new Set(a)];
+function shuffle(a,r){const b=a.slice();for(let i=b.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[b[i],b[j]]=[b[j],b[i]];}return b;}
+function sma(a,n){const o=new Array(a.length).fill(null);let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];if(i>=n-1)o[i]=s/n;}return o;}
+function ema(a,n){const k=2/(n+1);const o=new Array(a.length);let e=a[0];for(let i=0;i<a.length;i++){e=i?a[i]*k+e*(1-k):a[0];o[i]=e;}return o;}
+function rsi(c,n=14){const o=new Array(c.length).fill(null);if(c.length<=n)return o;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];if(d>0)g+=d;else l-=d;}g/=n;l/=n;o[n]=l===0?100:100-100/(1+g/l);for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;o[i]=l===0?100:100-100/(1+g/l);}return o;}
+function niceTicks(lo,hi,n){const span=hi-lo;if(!(span>0))return [lo];const raw=span/Math.max(1,n);const mag=Math.pow(10,Math.floor(Math.log10(raw)));const f=raw/mag;const st=(f<1.5?1:f<3?2:f<7?5:10)*mag;const out=[];for(let v=Math.ceil(lo/st)*st;v<=hi+st*1e-9;v+=st)out.push(+v.toFixed(10));return out;}
+
+/* ================= FORMAT ================= */
+const fx=(v,d=2)=>v==null||!isFinite(v)?'—':v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fpct=(v,d=2)=>v==null||!isFinite(v)?'—':(v>0?'+':'')+v.toFixed(d)+'%';
+const fsg=(v,d=2)=>v==null||!isFinite(v)?'—':(v>0?'+':'')+fx(v,d);
+function fbig(v,d=2){if(v==null||!isFinite(v))return '—';const a=Math.abs(v),s=v<0?'-':'';if(a>=1e12)return s+(a/1e12).toFixed(d)+'T';if(a>=1e9)return s+(a/1e9).toFixed(d)+'B';if(a>=1e6)return s+(a/1e6).toFixed(d)+'M';if(a>=1e3)return s+(a/1e3).toFixed(1)+'K';return s+a.toFixed(0);}
+const cls=v=>v>0?'pos':v<0?'neg':'';
+const fmult=v=>v==null||!isFinite(v)||v<=0?'n/m':v.toFixed(1)+'x';
+const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+
+/* ================= CLOCK / CALENDAR ================= */
+const TZS=[['NY','America/New_York'],['LDN','Europe/London'],['TYO','Asia/Tokyo']];
+const NYFMT=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,weekday:'short'});
+const CLKFMT=Object.fromEntries(TZS.map(([k,tz])=>[k,new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})]));
+function nyParts(d=new Date()){const p={};NYFMT.formatToParts(d).forEach(x=>p[x.type]=x.value);return {y:+p.year,m:+p.month,d:+p.day,h:(+p.hour)%24,mi:+p.minute,wd:p.weekday};}
+function sessionInfo(d=new Date()){const p=nyParts(d);const wk=p.wd!=='Sat'&&p.wd!=='Sun';const t=p.h*60+p.mi;if(!wk||t<570)return{open:false,todayBar:false,elapsed:390};if(t>=960)return{open:false,todayBar:true,elapsed:390};return{open:true,todayBar:true,elapsed:t-570};}
+const NY0=nyParts();const SESS0=sessionInfo();
+const DATES=(()=>{const out=[];let end=Date.UTC(NY0.y,NY0.m-1,NY0.d);if(!SESS0.todayBar)end-=864e5;for(let t=Date.UTC(2019,0,2);t<=end;t+=864e5){const wd=new Date(t).getUTCDay();if(wd>0&&wd<6)out.push(new Date(t).toISOString().slice(0,10));}return out;})();
+const ND=DATES.length;
+function nyTimeLabel(ts){const p=nyParts(new Date(ts));const n=nyParts();const hm=String(p.h).padStart(2,'0')+':'+String(p.mi).padStart(2,'0');return (p.d===n.d&&p.m===n.m)?hm:String(p.m).padStart(2,'0')+'/'+String(p.d).padStart(2,'0')+' '+hm;}
+
+/* ================= UNIVERSE (reference data is illustrative) ================= */
+// name, sector, industry, exch, px, shares(bn), vol, beta, P/S, gross m, op m, growth, div yld, employees, HQ, description
+const EQUITIES={
+ AAPL:['Apple Inc.','Technology','Consumer Electronics','NASDAQ',235,15.0,.26,1.15,8.5,.46,.31,.06,.0045,164000,'Cupertino, CA','Designs and sells smartphones, personal computers, tablets, wearables and accessories, alongside a services business spanning app distribution, cloud storage, payments and subscriptions.'],
+ MSFT:['Microsoft Corporation','Technology','Software - Infrastructure','NASDAQ',445,7.43,.25,.95,12.5,.69,.45,.14,.0075,228000,'Redmond, WA','Develops operating systems, productivity applications and cloud computing services across productivity and business processes, intelligent cloud and personal computing segments.'],
+ NVDA:['NVIDIA Corporation','Technology','Semiconductors','NASDAQ',140,24.4,.50,1.7,25,.75,.62,.45,.0003,36000,'Santa Clara, CA','Designs graphics processors, data-center accelerators, networking hardware and software platforms used for AI training and inference, gaming, visualization and automotive.'],
+ GOOGL:['Alphabet Inc. Class A','Communication Services','Internet Content & Information','NASDAQ',185,12.2,.30,1.05,6.5,.58,.32,.12,.0045,183000,'Mountain View, CA','Holding company for Google search and advertising, YouTube, Android, Google Cloud and a portfolio of longer-dated technology ventures.'],
+ AMZN:['Amazon.com, Inc.','Consumer Discretionary','Internet Retail','NASDAQ',210,10.6,.32,1.2,3.4,.49,.11,.11,0,1550000,'Seattle, WA','Operates online retail marketplaces, subscription services and advertising, and provides cloud infrastructure through Amazon Web Services.'],
+ META:['Meta Platforms, Inc.','Communication Services','Internet Content & Information','NASDAQ',610,2.52,.38,1.25,9.5,.81,.41,.16,.0033,72000,'Menlo Park, CA','Operates social and messaging applications including Facebook, Instagram, WhatsApp and Messenger, and invests in AI and mixed-reality hardware.'],
+ TSLA:['Tesla, Inc.','Consumer Discretionary','Auto Manufacturers','NASDAQ',330,3.2,.60,2.0,10,.18,.08,.04,0,125000,'Austin, TX','Designs and manufactures electric vehicles, battery energy-storage systems and solar products, and develops driver-assistance software.'],
+ AMD:['Advanced Micro Devices, Inc.','Technology','Semiconductors','NASDAQ',135,1.62,.52,1.7,8,.52,.10,.15,0,26000,'Santa Clara, CA','Designs CPUs, GPUs, adaptive SoCs and data-center accelerators for PC, gaming, embedded and server markets.'],
+ JPM:['JPMorgan Chase & Co.','Financials','Banks - Diversified','NYSE',245,2.8,.22,1.05,4.0,.62,.40,.07,.021,317000,'New York, NY','Global financial services firm providing consumer and community banking, corporate and investment banking, commercial banking and asset and wealth management.'],
+ GS:['The Goldman Sachs Group, Inc.','Financials','Capital Markets','NYSE',580,.31,.27,1.35,3.4,.55,.30,.08,.02,46000,'New York, NY','Investment banking, securities, asset management and wealth management firm serving corporations, governments, institutions and individuals.'],
+ V:['Visa Inc.','Financials','Credit Services','NYSE',315,1.95,.20,.95,17,.80,.67,.10,.0075,31600,'San Francisco, CA','Operates a global electronic payments network that facilitates funds transfers among consumers, merchants, financial institutions and governments.'],
+ XOM:['Exxon Mobil Corporation','Energy','Oil & Gas Integrated','NYSE',112,4.35,.24,.85,1.4,.32,.14,.01,.034,61000,'Spring, TX','Explores for and produces crude oil and natural gas, and manufactures and markets fuels, lubricants, chemicals and lower-emission products.'],
+ JNJ:['Johnson & Johnson','Health Care','Drug Manufacturers - General','NYSE',155,2.4,.16,.55,4.2,.69,.26,.04,.031,132000,'New Brunswick, NJ','Researches, develops and sells pharmaceuticals and medical technology products across a broad range of therapeutic areas.'],
+ UNH:['UnitedHealth Group Inc.','Health Care','Healthcare Plans','NYSE',520,.92,.24,.6,1.2,.24,.08,.08,.016,400000,'Minnetonka, MN','Diversified health care company operating health benefits and health services businesses.'],
+ WMT:['Walmart Inc.','Consumer Staples','Discount Stores','NYSE',92,8.0,.18,.5,1.0,.25,.042,.05,.01,2100000,'Bentonville, AR','Operates retail stores, warehouse clubs and e-commerce platforms, offering groceries, general merchandise and services.'],
+ KO:['The Coca-Cola Company','Consumer Staples','Beverages - Non-Alcoholic','NYSE',68,4.3,.15,.55,6.3,.61,.29,.04,.029,79000,'Atlanta, GA','Manufactures and markets nonalcoholic beverage concentrates, syrups and finished beverages under a large portfolio of brands.'],
+};
+// name, px, vol, beta, category, exch, expense ratio, AUM, avg vol, sector factor, desc
+const ETFS={
+ SPY:['SPDR S&P 500 ETF Trust',600,.17,1.0,'Large-cap U.S. equity','NYSE Arca',.000945,620e9,60e6,null,'Seeks to track the S&P 500 index of large-cap U.S. companies across all eleven GICS sectors.'],
+ DIA:['SPDR Dow Jones Industrial Average ETF Trust',440,.16,.92,'Large-cap U.S. equity','NYSE Arca',.0016,34e9,3.5e6,null,'Seeks to track the price-weighted Dow Jones Industrial Average of 30 U.S. blue-chip companies.'],
+ QQQ:['Invesco QQQ Trust',520,.22,1.12,'Large-cap growth','NASDAQ',.002,320e9,38e6,'Technology','Tracks the Nasdaq-100 index of the largest non-financial companies listed on the Nasdaq.'],
+ IWM:['iShares Russell 2000 ETF',225,.24,1.12,'Small-cap U.S. equity','NYSE Arca',.0019,70e9,30e6,null,'Tracks the Russell 2000 index of U.S. small-capitalization companies.'],
+};
+const INDICES={
+ '^STOXX50E':['EURO STOXX 50','EUROPE',5000,.17,.72,'EUR',2.2e7,'Blue-chip index of 50 large companies from eurozone countries.'],
+ '^FTSE':['FTSE 100','EUROPE',8300,.14,.55,'GBP',6.5e8,'Capitalization-weighted index of the 100 largest companies listed on the London Stock Exchange.'],
+ '^N225':['Nikkei 225','ASIA-PACIFIC',39500,.21,.62,'JPY',1.4e8,'Price-weighted index of 225 large companies listed on the Tokyo Stock Exchange Prime Market.'],
+};
+const OTHER={
+ '^TNX':{type:'RATE',name:'U.S. 10-Year Treasury Yield',px:4.15,vol:.22,beta:.25,mu:0,region:'RATES',ccy:'%',desc:'Yield on the benchmark 10-year U.S. Treasury note, quoted in percent.'},
+ 'EURUSD=X':{type:'FX',name:'Euro / U.S. Dollar',px:1.085,vol:.075,beta:.08,mu:0,region:'FX',ccy:'USD',desc:'Spot exchange rate: U.S. dollars per one euro.'},
+ 'USDJPY=X':{type:'FX',name:'U.S. Dollar / Japanese Yen',px:151.5,vol:.09,beta:.15,mu:0,region:'FX',ccy:'JPY',desc:'Spot exchange rate: Japanese yen per one U.S. dollar.'},
+};
+const SECTORS=['Technology','Financials','Health Care','Industrials','Energy','Consumer Discretionary','Consumer Staples','Communication Services','Utilities','Materials'];
+const ALIAS={EURUSD:'EURUSD=X',USDJPY:'USDJPY=X',TNX:'^TNX',UST10:'^TNX',US10Y:'^TNX',N225:'^N225',NKY:'^N225',NIKKEI:'^N225',FTSE:'^FTSE',UKX:'^FTSE',SX5E:'^STOXX50E',STOXX:'^STOXX50E',STOXX50E:'^STOXX50E',GOOG:'GOOGL',FB:'META'};
+const META_CACHE={};
+function staticMeta(sym){let m;
+ if(EQUITIES[sym]){const e=EQUITIES[sym];m={sym,type:'EQUITY',name:e[0],sector:e[1],industry:e[2],exch:e[3],px:e[4],sh:e[5],vol:e[6],beta:e[7],ps:e[8],gm:e[9],om:e[10],g:e[11],div:e[12],emp:e[13],hq:e[14],desc:e[15]};}
+ else if(ETFS[sym]){const e=ETFS[sym];m={sym,type:'ETF',name:e[0],px:e[1],vol:e[2],beta:e[3],cat:e[4],exch:e[5],er:e[6],aum:e[7],avgVol:e[8],sector:e[9],desc:e[10],mu:.09,region:'AMERICAS'};}
+ else if(INDICES[sym]){const e=INDICES[sym];m={sym,type:'INDEX',name:e[0],region:e[1],px:e[2],vol:e[3],beta:e[4],ccy:e[5],avgVol:e[6],desc:e[7],mu:.06,exch:'INDEX'};}
+ else if(OTHER[sym]){m={sym,exch:OTHER[sym].type,...OTHER[sym]};}
+ else{const r=rng('META:'+sym);const sec=SECTORS[Math.floor(r()*SECTORS.length)];const gm=.25+r()*.5;
+  m={sym,type:'EQUITY',synthetic:true,name:sym+' (synthetic issuer)',sector:sec,industry:sec,exch:'SIM',px:+(8+r()*290).toFixed(2),sh:+(.1+r()*3).toFixed(2),vol:.24+r()*.36,beta:.7+r()*.9,ps:1+r()*8,gm,om:Math.min(.05+r()*.25,gm-.08),g:-.02+r()*.2,div:r()<.5?0:r()*.03,emp:Math.round(1000+r()*60000),hq:'—',desc:'No reference data exists for this symbol. Its prices and fundamentals are generated deterministically from the ticker string by the local engine.'};}
+ if(m.type==='EQUITY'){m.mu=Math.min(.18,.05+m.g*.5);m.avgVol=m.sh*1e9*.006;}
+ if(m.beta==null)m.beta=1;
+ return m;
+}
+function getMeta(sym){return META_CACHE[sym]||(META_CACHE[sym]=staticMeta(sym));}
+const dps=sym=>{const t=getMeta(sym).type;return t==='FX'?4:t==='RATE'?3:2;};
+function peers(sym){const m=getMeta(sym);if(m.type!=='EQUITY')return ['SPY','QQQ','DIA','IWM'];const same=Object.keys(EQUITIES).filter(s=>s!==sym&&EQUITIES[s][1]===m.sector);const extra=['AAPL','MSFT','NVDA','GOOGL','AMZN','JPM'].filter(s=>s!==sym&&!same.includes(s));return [sym,...same,...extra].slice(0,6);}
+
+/* ================= PRICE ENGINE ================= */
+const MKT=(()=>{const r=rng('MKT-FACTOR');const a=new Float64Array(ND);let v=1e-4,prev=0;
+ for(let i=0;i<ND;i++){const d=DATES[i];v=2e-6+.08*prev*prev+.9*v;let mu=.00022,s=Math.sqrt(v);
+  if(d>='2020-02-21'&&d<='2020-03-23'){mu=-.011;s*=2.6;}else if(d>'2020-03-23'&&d<='2020-08-31'){mu=.0032;s*=1.3;}else if(d>='2022-01-03'&&d<='2022-10-14'){mu=-.0011;s*=1.2;}
+  const z=gauss(r);a[i]=mu+s*z;prev=Math.sqrt(v)*z;v=Math.min(v,9e-4);}return a;})();
+const SECF={};
+function secFactor(sec){if(SECF[sec])return SECF[sec];const r=rng('SEC:'+sec);const a=new Float64Array(ND);for(let i=0;i<ND;i++)a[i]=.007*gauss(r);return SECF[sec]=a;}
+const BARS={},ANCHOR={},DIR={},CSV_SYMS=new Set();
+function genDaily(sym){
+ const m=getMeta(sym);const r=rng('PX:'+sym);const tv=m.vol/Math.sqrt(252);const b=m.beta;
+ const sec=m.sector?secFactor(m.sector):null;const sl=sec?.5:0;
+ const idio=Math.sqrt(Math.max(tv*tv-b*b*1e-4-sl*sl*4.9e-5,(.3*tv)**2));
+ const alpha=((m.mu||0)-b*.055)/252;
+ const lp=new Float64Array(ND);let x=0;
+ for(let i=0;i<ND;i++){x+=alpha+b*MKT[i]+(sec?sl*sec[i]:0)+idio*gauss(r);lp[i]=x;}
+ const shift=Math.log(m.px)-lp[ND-1];const out=new Array(ND);let pc=Math.exp(lp[0]+shift)*(1-.002);const bv=m.avgVol||0;
+ for(let i=0;i<ND;i++){const c=Math.exp(lp[i]+shift);const o=pc*Math.exp(.22*tv*gauss(r));
+  const h=Math.max(o,c)*Math.exp(Math.abs(gauss(r))*.45*tv),l=Math.min(o,c)*Math.exp(-Math.abs(gauss(r))*.45*tv);
+  const ret=Math.abs(Math.log(c/pc));const v=bv?Math.round(bv*Math.exp(.3*gauss(r))*(1+.6*ret/tv)):0;
+  out[i]={t:DATES[i],o,h,l,c,v};pc=c;}
+ return out;
+}
+function getBars(sym){if(!BARS[sym]){if(MODE==='LIVE'&&!CSV_SYMS.has(sym))REAL.miss.add(sym);BARS[sym]=genDaily(sym);ANCHOR[sym]=BARS[sym][BARS[sym].length-1].c;}return BARS[sym];}
+function liveStep(){
+ for(const sym in BARS){if(CSV_SYMS.has(sym))continue;if(Math.random()<.45){DIR[sym]=0;continue;}
+  const bars=BARS[sym];const b=bars[bars.length-1];const m=getMeta(sym);const tv=m.vol/Math.sqrt(252);
+  const prev=b.c;b.c=b.c*Math.exp(tv*.04*gauss(Math.random)-.03*Math.log(b.c/ANCHOR[sym]));
+  if(b.c>b.h)b.h=b.c;if(b.c<b.l)b.l=b.c;if(b.v)b.v+=Math.round((m.avgVol||0)*.0005*Math.random());
+  DIR[sym]=b.c>prev?1:b.c<prev?-1:0;}
+}
+/* ---------- real data (local server) ---------- */
+const LOADING={};
+const isSimSym=s=>MODE==='LIVE'&&REAL.miss.has(s);
+function applyRealMeta(sym,rm,bars){
+ const base=staticMeta(sym);const t=/^\^(TNX|TYX|FVX|IRX)$/.test(sym)?'RATE':rm.type==='CURRENCY'?'FX':(rm.type==='ETF'||rm.type==='MUTUALFUND')?'ETF':rm.type==='INDEX'?'INDEX':rm.type==='EQUITY'?'EQUITY':base.type;
+ const n=bars.length;const lr=[];for(let i=Math.max(1,n-252);i<n;i++)lr.push(Math.log(bars[i].c/bars[i-1].c));const vol=std(lr)*Math.sqrt(252);
+ META_CACHE[sym]={...base,sym,type:t,name:rm.name||base.name,exch:rm.exch||base.exch,ccy:rm.ccy||base.ccy,vol:isFinite(vol)&&vol>0?vol:base.vol,avgVol:mean(bars.slice(-30).map(b=>b.v))||0,real:true,synthetic:false,known:!base.synthetic};
+}
+function ensure(sym){
+ if(MODE!=='LIVE'||CSV_SYMS.has(sym)){getBars(sym);return Promise.resolve(true);}
+ if(BARS[sym]&&!REAL.miss.has(sym))return Promise.resolve(true);
+ if(!LOADING[sym])LOADING[sym]=api('/api/history?sym='+encodeURIComponent(sym)).then(j=>{if(!j.bars||j.bars.length<2)throw new Error('no price history');BARS[sym]=j.bars;ANCHOR[sym]=j.bars[j.bars.length-1].c;REAL.miss.delete(sym);REAL.failed.delete(sym);applyRealMeta(sym,j.meta||{},j.bars);return true;}).catch(e=>{REAL.failed.add(sym);throw e;}).finally(()=>{delete LOADING[sym];});
+ return LOADING[sym];
+}
+async function ensureAll(syms,onEach){let done=0;const res=await Promise.allSettled(syms.map(s=>ensure(s).finally(()=>{done++;onEach&&onEach(done,syms.length,s);})));return syms.filter((s,i)=>res[i].status==='rejected');}
+function ensureFin(sym){
+ if(MODE!=='LIVE')return Promise.resolve(getFin(sym));if(sym in REAL.fin)return Promise.resolve(REAL.fin[sym]);const k='fin:'+sym;
+ if(!LOADING[k])LOADING[k]=api('/api/fin?sym='+encodeURIComponent(sym),60000).then(j=>{REAL.fin[sym]=j;return j;}).catch(e=>{REAL.fin[sym]=null;REAL.finErr[sym]=e.message;return null;}).finally(()=>{delete LOADING[k];});
+ return LOADING[k];
+}
+async function pollQuotes(){
+ const syms=Object.keys(BARS).filter(s=>!CSV_SYMS.has(s)&&!REAL.miss.has(s));
+ for(let i=0;i<syms.length;i+=25){const chunk=syms.slice(i,i+25);const j=await api('/api/quotes?syms='+encodeURIComponent(chunk.join(',')),25000);
+  for(const s of chunk){const q=j.quotes&&j.quotes[s];const b=BARS[s];if(!q||!isFinite(q.price)||!b||!b.length)continue;const last=b[b.length-1];const prev=last.c;
+   if(q.date===last.t){last.c=q.price;last.h=Math.max(last.h,q.high||q.price,q.price);last.l=Math.min(last.l,q.low||q.price,q.price);if(q.volume)last.v=q.volume;}
+   else if(q.date&&q.date>last.t){b.push({t:q.date,o:q.open||q.price,h:Math.max(q.high||q.price,q.price),l:Math.min(q.low||q.price,q.price),c:q.price,v:q.volume||0});}
+   DIR[s]=q.price>prev?1:q.price<prev?-1:0;}}
+ REAL.lastPoll=new Date();
+}
+async function loadCurve(){try{REAL.curve=await api('/api/curve',45000);}catch(e){REAL.curveErr=e.message;}}
+function realBeta(sym){const a=getBars(sym),b=getBars('SPY');const ma=new Map(a.map(x=>[x.t,x.c])),mb=new Map(b.map(x=>[x.t,x.c]));const ds=a.map(x=>x.t).filter(d=>mb.has(d)).slice(-505);const ra=[],rb=[];
+ for(let i=1;i<ds.length;i++){ra.push(ma.get(ds[i])/ma.get(ds[i-1])-1);rb.push(mb.get(ds[i])/mb.get(ds[i-1])-1);}const sb=std(rb);return sb&&ra.length>20?pearson(ra,rb)*std(ra)/sb:null;}
+function quote(sym){const b=getBars(sym);const n=b.length;const last=b[n-1].c,prev=n>1?b[n-2].c:b[n-1].o;return {last,prev,chg:last-prev,pct:(last/prev-1)*100};}
+function priceStats(b){const n=b.length,last=b[n-1].c;let hi=-Infinity,lo=Infinity;for(const x of b.slice(Math.max(0,n-252))){hi=Math.max(hi,x.h);lo=Math.min(lo,x.l);}
+ const ret=k=>n>k?(last/b[n-1-k].c-1)*100:null;const y=b[n-1].t.slice(0,4);const yi=b.findIndex(x=>x.t.slice(0,4)===y);const ytd=yi>0?(last/b[yi-1].c-1)*100:(last/b[0].o-1)*100;
+ const v30=b.slice(-30);const avgV=mean(v30.map(x=>x.v));const lr=[];for(let i=Math.max(1,n-21);i<n;i++)lr.push(Math.log(b[i].c/b[i-1].c));
+ return {last,hi,lo,r5d:ret(5),r1m:ret(21),r3m:ret(63),r1y:ret(252),ytd,avgV,rv:std(lr)*Math.sqrt(252)*100};}
+
+/* intraday bars via a seeded Brownian bridge from the daily open to the (live) close */
+function intraday(bar,cnt,per,sym){
+ const r=rng('ID:'+sym+bar.t);const lo=Math.log(bar.o),lc=Math.log(bar.c);const sig=Math.max(Math.log(bar.h/bar.l),1e-4)/(2.2*Math.sqrt(per));
+ const w=[0];for(let i=1;i<=cnt;i++)w.push(w[i-1]+gauss(r));const path=w.map((x,i)=>lo+(lc-lo)*i/cnt+sig*(x-i/cnt*w[cnt]));
+ const mpb=390/per;let sw=0;const ws=[];for(let k=0;k<per;k++){const z=(k/(per-1||1)-.5)*2;const ww=1+1.6*z*z;ws.push(ww);sw+=ww;}
+ const out=[];for(let k=0;k<cnt;k++){const o=Math.exp(path[k]),c=Math.exp(path[k+1]);const mins=570+k*mpb;const hm=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(Math.round(mins%60)).padStart(2,'0');
+  out.push({t:bar.t+' '+hm,lbl:hm,o,c,h:Math.max(o,c)*Math.exp(Math.abs(gauss(r))*sig*.35),l:Math.min(o,c)*Math.exp(-Math.abs(gauss(r))*sig*.35),v:Math.round(bar.v*ws[k]/sw*Math.exp(.25*gauss(r)))});}
+ return out;
+}
+const TFS=['1D','5D','1M','3M','6M','YTD','1Y','2Y','5Y'];
+const TFN={'1M':21,'3M':63,'6M':126,'1Y':252,'2Y':504,'5Y':1260};
+function buildSeries(sym,tf){
+ const all=getBars(sym);const n=all.length;
+ if(tf==='1D'||tf==='5D'){const days=tf==='1D'?1:5,per=tf==='1D'?78:13;const ses=sessionInfo();const out=[];
+  for(let k=Math.max(0,n-days);k<n;k++){let cnt=per;if(k===n-1&&ses.open&&!CSV_SYMS.has(sym)&&all[k].t===DATES[ND-1])cnt=Math.max(2,Math.ceil(ses.elapsed/(390/per)));out.push(...intraday(all[k],cnt,per,sym));}
+  const cl=out.map(b=>b.c);return {bars:out,s50:sma(cl,50),s200:sma(cl,200),intra:true,sym,tf};}
+ const c=all.map(b=>b.c);const a50=sma(c,50),a200=sma(c,200);let st;
+ if(tf==='YTD'){const y=all[n-1].t.slice(0,4);st=Math.max(0,all.findIndex(b=>b.t.slice(0,4)===y));}else st=Math.max(0,n-TFN[tf]);
+ return {bars:all.slice(st),s50:a50.slice(st),s200:a200.slice(st),intra:false,sym,tf};
+}
+
+/* ================= FUNDAMENTALS ================= */
+const FIN={};
+function getFin(sym){
+ if(MODE==='LIVE')return REAL.fin[sym]||null;
+ if(FIN[sym]!==undefined)return FIN[sym];const m=getMeta(sym);if(m.type!=='EQUITY')return FIN[sym]=null;
+ const r=rng('FIN:'+sym);const Y=NY0.y-1;const years=[Y-3,Y-2,Y-1,Y];const tech=['Technology','Communication Services'].includes(m.sector);
+ const map=f=>years.map((_,i)=>f(i));
+ const rev=new Array(4);rev[3]=m.px*m.sh*1e9/m.ps;for(let i=3;i>0;i--){const g=m.g+.04*gauss(r);rev[i-1]=rev[i]/(1+Math.max(-.3,g));}
+ const gm=map(()=>clamp(m.gm+.015*gauss(r),.05,.95));const om=map(i=>clamp(m.om+.015*gauss(r),-.2,gm[i]-.03));
+ const rdP=tech?.1+.04*r():m.sector==='Health Care'?.14:.015;
+ const cogs=map(i=>rev[i]*(1-gm[i])),gp=map(i=>rev[i]*gm[i]),opi=map(i=>rev[i]*om[i]);
+ const rd=map(i=>Math.min(rev[i]*rdP,(gp[i]-opi[i])*.6)),sga=map(i=>gp[i]-opi[i]-rd[i]);
+ const debtR=.2+.35*r();const ltd=map(i=>rev[i]*debtR*(.95+.1*r()));const intr=map(i=>ltd[i]*.042);const oth=map(i=>rev[i]*.006*gauss(r));
+ const pre=map(i=>opi[i]-intr[i]+oth[i]);const tax=map(i=>Math.max(0,pre[i]*.17));const ni=map(i=>pre[i]-tax[i]);
+ const shs=map(i=>m.sh*1e9*(1+.012*(3-i)));const eps=map(i=>ni[i]/shs[i]);const da=map(i=>rev[i]*(tech?.05:.04));
+ const cash=map(i=>rev[i]*(.12+.25*r())),recv=map(i=>rev[i]*(.1+.05*r())),inv=map(i=>rev[i]*(tech?.04:.09)*(.8+.4*r()));
+ const tca=map(i=>cash[i]+recv[i]+inv[i]+rev[i]*.03),ppe=map(i=>rev[i]*(.25+.3*r())),gw=map(i=>rev[i]*(.05+.3*r()));
+ const ta=map(i=>tca[i]+ppe[i]+gw[i]+rev[i]*.1),cl=map(i=>rev[i]*(.18+.08*r())),tl=map(i=>cl[i]+ltd[i]+rev[i]*.08),eq=map(i=>ta[i]-tl[i]);
+ const sbc=map(i=>rev[i]*(tech?.04:.01)),wc=map(i=>rev[i]*.012*gauss(r)),cfo=map(i=>ni[i]+da[i]+sbc[i]+wc[i]);
+ const capex=map(i=>-rev[i]*(tech?.07:.05)*(.8+.4*r())),fcf=map(i=>cfo[i]+capex[i]);
+ const divs=map(i=>-m.div*m.px*m.sh*1e9*Math.pow(1+m.g*.5,i-3)),buy=map(i=>-Math.max(0,(fcf[i]+divs[i])*(.3+.4*r())));
+ return FIN[sym]={years:years.map(y=>'FY'+y),
+  income:[['Revenue',rev,'$',1],['Cost of Revenue',cogs,'$'],['Gross Profit',gp,'$',1],['Research & Development',rd,'$'],['SG&A',sga,'$'],['Operating Income',opi,'$',1],['Interest Expense',intr,'$'],['Pretax Income',pre,'$'],['Income Tax',tax,'$'],['Net Income',ni,'$',1],['Diluted EPS',eps,'eps',1],['Diluted Shares',shs,'sh'],['Gross Margin',gm,'pct'],['Operating Margin',om,'pct'],['Net Margin',map(i=>ni[i]/rev[i]),'pct']],
+  balance:[['Cash & Equivalents',cash,'$'],['Receivables',recv,'$'],['Inventory',inv,'$'],['Total Current Assets',tca,'$',1],['PP&E, net',ppe,'$'],['Goodwill & Intangibles',gw,'$'],['Total Assets',ta,'$',1],['Current Liabilities',cl,'$'],['Long-Term Debt',ltd,'$'],['Total Liabilities',tl,'$',1],["Shareholders' Equity",eq,'$',1],['Net Debt',map(i=>ltd[i]-cash[i]),'$'],['Debt / Equity',map(i=>ltd[i]/eq[i]),'x']],
+  cashflow:[['Net Income',ni,'$'],['Depreciation & Amort.',da,'$'],['Stock-Based Comp.',sbc,'$'],['Working Capital',wc,'$'],['Cash from Operations',cfo,'$',1],['Capital Expenditure',capex,'$'],['Free Cash Flow',fcf,'$',1],['Dividends Paid',divs,'$'],['Share Repurchases',buy,'$'],['FCF Margin',map(i=>fcf[i]/rev[i]),'pct']],
+  latest:{rev:rev[3],ni:ni[3],eps:eps[3],opi:opi[3],da:da[3],cash:cash[3],ltd:ltd[3],eq:eq[3],divs:-divs[3],g:rev[3]/rev[2]-1,gm:gm[3],om:om[3],fcf:fcf[3]}};
+}
+function valuation(sym,px){const m=getMeta(sym);const f=getFin(sym);if(!f)return null;const L=f.latest||{};const N=x=>x==null||!isFinite(x)?null:x;
+ const sh=N(f.sharesOut)||N(L.shs)||(m.sh&&!m.real?m.sh*1e9:null);const mcap=sh?px*sh:null;const ev=mcap!=null?mcap+(N(L.ltd)||0)-(N(L.cash)||0):null;const ebitda=N(L.opi)!=null?L.opi+(N(L.da)||0):null;
+ return {mcap,ev,pe:N(L.eps)>0?px/L.eps:null,fpe:MODE==='LIVE'?null:(L.eps>0?px/(L.eps*(1+Math.max(0,L.g)*.8)):null),ps:mcap&&N(L.rev)?mcap/L.rev:null,pb:mcap&&N(L.eq)>0?mcap/L.eq:null,
+  evE:ev!=null&&ebitda>0?ev/ebitda:null,dy:mcap&&N(L.divs)!=null?L.divs/mcap:null,gm:N(L.gm),om:N(L.om),nm:N(L.ni)!=null&&N(L.rev)?L.ni/L.rev:null,g:N(L.g),eps:N(L.eps),fcfy:mcap&&N(L.fcf)!=null?L.fcf/mcap:null};}
+
+/* ================= RATES / OPTIONS ================= */
+const TENORS=[['3M',.25],['6M',.5],['2Y',2],['5Y',5],['10Y',10],['30Y',30]];
+const OFF0=[.20,.12,-.18,-.17,0,.28],FRONT=[.65,.6,.4,.15,0,-.05];
+function curveAt(daysAgo){if(MODE==='LIVE'&&REAL.curve&&REAL.curve.rows&&REAL.curve.rows.length){const rw=REAL.curve.rows;return rw[Math.max(0,rw.length-1-daysAgo)];}const tb=getBars('^TNX');const n=tb.length;const i=Math.max(0,n-1-daysAgo);const ten=tb[i].c;const r=rng('YC:'+tb[i].t);const k=Math.min(daysAgo,504)/252;
+ return TENORS.map((_,j)=>j===4?ten:ten+OFF0[j]+FRONT[j]*k+.025*gauss(r));}
+function normCdf(x){const t=1/(1+.2316419*Math.abs(x));const d=.3989423*Math.exp(-x*x/2);const p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p;}
+function bsm(S,K,T,r,s,call){const sq=s*Math.sqrt(T);const d1=(Math.log(S/K)+(r+s*s/2)*T)/sq,d2=d1-sq;
+ const p=call?S*normCdf(d1)-K*Math.exp(-r*T)*normCdf(d2):K*Math.exp(-r*T)*normCdf(-d2)-S*normCdf(-d1);return {p:Math.max(p,0),d:call?normCdf(d1):normCdf(d1)-1};}
+function expiries(){const out=[];const b=Date.UTC(NY0.y,NY0.m-1,NY0.d);for(let k=1;k<=400&&out.length<9;k++){const d=new Date(b+k*864e5);if(d.getUTCDay()!==5)continue;const dd=d.getUTCDate();const monthly=dd>=15&&dd<=21;if(k<=28||monthly)out.push({ds:d.toISOString().slice(0,10),days:k,monthly});}return out;}
+const strikeStep=S=>S<25?.5:S<100?1:S<250?2.5:S<600?5:S<1500?10:S<5000?25:S<20000?50:250;
+function optionChain(sym,S,ex,r){
+ const m=getMeta(sym);const T=Math.max(ex.days,.5)/365;const st=strikeStep(S);const atm=Math.round(S/st)*st;
+ const base=m.vol*(.92+.16*rng('IV:'+sym)());const term=1+.06*(Math.sqrt(T)-.35);const R=rng('OI:'+sym+ex.ds);const scale=(m.avgVol||2e7)/2000;
+ const rows=[];for(let k=-10;k<=10;k++){const K=+(atm+k*st).toFixed(2);if(K<=0)continue;const mny=Math.log(K/S);const iv=Math.max(.05,base*term*(1-.9*mny+2.2*mny*mny));
+  const side=call=>{const o=bsm(S,K,T,r,iv,call);const sp=Math.max(.01,o.p*.025+.02);const w=Math.exp(-Math.pow(mny/(.07*Math.sqrt(T/.08+1)),2));
+   const oi=Math.round(scale*(.15+w)*(.4+R())*(call?1:.85));return {bid:Math.max(0,o.p-sp/2),ask:o.p+sp/2,last:Math.max(.01,o.p*(1+.03*gauss(R))),iv:iv*100,vol:Math.round(oi*(.05+.3*R())*w+R()*5),oi,d:o.d};};
+  rows.push({K,c:side(true),p:side(false),atm:k===0});}
+ return {rows,T,atmIV:base*term*100};
+}
+
+/* ================= BACKTEST ================= */
+const STRATS=['SMA','RSI','MACD'];
+function perf(r,eq){const n=r.length;const end=eq[eq.length-1];const yrs=n/252;const cagr=Math.pow(Math.max(end,1e-9),1/yrs)-1;const mu=mean(r),sd=std(r);
+ const ds=Math.sqrt(r.reduce((a,x)=>a+Math.min(x,0)**2,0)/n);let pk=-Infinity,mdd=0;const dd=eq.map(v=>{pk=Math.max(pk,v);const d=v/pk-1;mdd=Math.min(mdd,d);return d*100;});
+ const srt=[...r].sort((a,b)=>a-b);return {tot:(end-1)*100,cagr:cagr*100,vol:sd*Math.sqrt(252)*100,sharpe:sd?mu/sd*Math.sqrt(252):0,sortino:ds?mu/ds*Math.sqrt(252):0,mdd:mdd*100,calmar:mdd?cagr/Math.abs(mdd):0,var95:-srt[Math.floor(.05*n)]*100,dd,end:end*1e4};}
+function runBacktest(sym,strat){
+ const bars=getBars(sym);const c=bars.map(b=>b.c);const n=c.length;const pos=new Array(n).fill(0);let warm,ind;
+ if(strat==='SMA'){const a=sma(c,50),b=sma(c,200);warm=199;for(let i=warm;i<n;i++)pos[i]=a[i]>b[i]?1:0;ind=a[n-1]!=null?`SMA50 ${a[n-1]>b[n-1]?'>':'<'} SMA200`:'';}
+ else if(strat==='RSI'){const r=rsi(c,14);warm=14;let s=0;for(let i=warm;i<n;i++){if(!s&&r[i]<30)s=1;else if(s&&r[i]>70)s=0;pos[i]=s;}ind=`RSI14 ${r[n-1]!=null?r[n-1].toFixed(1):'—'}`;}
+ else{const e12=ema(c,12),e26=ema(c,26);const md=c.map((_,i)=>e12[i]-e26[i]);const sg=ema(md,9);warm=34;for(let i=warm;i<n;i++)pos[i]=md[i]>sg[i]?1:0;ind=`HIST ${fsg(md[n-1]-sg[n-1],3)}`;}
+ if(n-warm<40)return null;
+ const cost=.0005;const dates=[bars[warm].t],eqS=[1],eqB=[1],rS=[],rB=[];let es=1,eb=1,held=pos[warm],trades=0,wins=0,closed=0,entry=null;
+ if(held){trades++;es*=1-cost;entry=es;eqS[0]=es;}
+ for(let i=warm+1;i<n;i++){const r=c[i]/c[i-1]-1;const prevE=es;es*=1+held*r;eb*=1+r;const np=pos[i];
+  if(np!==held){es*=1-cost;if(np===1){trades++;entry=es;}else{closed++;if(es>entry)wins++;entry=null;}held=np;}
+  rS.push(es/prevE-1);rB.push(r);eqS.push(es);eqB.push(eb);dates.push(bars[i].t);}
+ if(held&&entry!=null){closed++;if(es>entry)wins++;}
+ const S=perf(rS,eqS),B=perf(rB,eqB);const last=pos[n-1],prv=pos[n-2];
+ S.win=closed?wins/closed*100:null;S.trades=trades;S.signal=last!==prv?(last?'BUY':'SELL'):(last?'LONG':'FLAT');
+ B.win=eqB[eqB.length-1]>1?100:0;B.trades=1;B.signal='LONG';
+ return {S,B,dates,cumS:eqS.map(v=>(v-1)*100),cumB:eqB.map(v=>(v-1)*100),ind,from:dates[0],to:dates[dates.length-1]};
+}
+function corrMatrix(syms,look){
+ const maps=syms.map(s=>new Map(getBars(s).map(b=>[b.t,b.c])));let ds=getBars(syms[0]).map(b=>b.t).filter(d=>maps.every(m=>m.has(d)));ds=ds.slice(-(look+1));
+ const R=maps.map(m=>{const a=[];for(let i=1;i<ds.length;i++)a.push(Math.log(m.get(ds[i])/m.get(ds[i-1])));return a;});
+ return {M:syms.map((_,i)=>syms.map((_,j)=>i===j?1:pearson(R[i],R[j]))),vols:R.map(r=>std(r)*Math.sqrt(252)*100),n:Math.max(0,ds.length-1),from:ds[0],to:ds[ds.length-1]};
+}
+
+/* ================= NEWS (generated from the synthetic data) ================= */
+const DISCLAIMER='Generated locally by the no-key engine from simulated prices and illustrative reference data. This is not real news and not investment advice.';
+function macroItems(){
+ const q=s=>quote(s);const yc=curveAt(0),y1=curveAt(1);const bp=x=>Math.round(x*100);
+ const spy=q('SPY'),qqq=q('QQQ'),iwm=q('IWM'),dia=q('DIA'),sx=q('^STOXX50E'),ft=q('^FTSE'),nk=q('^N225'),eur=q('EURUSD=X'),jpy=q('USDJPY=X');
+ const s210=bp(yc[4]-yc[2]),d10=bp(yc[4]-y1[4]),m3=bp(yc[4]-yc[0]),s530=bp(yc[5]-yc[3]);
+ return [
+  ['MACRO',`Treasury 10-year yield ${d10>=0?'rises':'falls'} ${Math.abs(d10)}bp to ${yc[4].toFixed(3)}%; 2s10s at ${s210>=0?'+':''}${s210}bp`,[`The benchmark 10-year yield last printed ${yc[4].toFixed(3)}%, ${d10>=0?'up':'down'} ${Math.abs(d10)} basis points versus the prior session. The 2-year is at ${yc[2].toFixed(3)}%, leaving the 2s10s spread at ${s210}bp.`,`Front-end bills: 3-month ${yc[0].toFixed(3)}%, 6-month ${yc[1].toFixed(3)}%. The 30-year sits at ${yc[5].toFixed(3)}%.`]],
+  ['MKT DESK',`U.S. equity ETFs ${spy.pct>=0?'higher':'lower'}: SPY ${fpct(spy.pct)}, QQQ ${fpct(qqq.pct)}, DIA ${fpct(dia.pct)}`,[`SPY trades at ${fx(spy.last)}, QQQ at ${fx(qqq.last)} and DIA at ${fx(dia.last)}.`,`The growth-heavy QQQ is ${qqq.pct>=spy.pct?'outperforming':'lagging'} the broad SPY by ${Math.abs(qqq.pct-spy.pct).toFixed(2)} percentage points on the session.`]],
+  ['FX',`Dollar ${jpy.pct>=0?'firms':'eases'} against yen; USD/JPY at ${fx(jpy.last,2)} (${fpct(jpy.pct)})`,[`USD/JPY last quoted ${fx(jpy.last,3)}, a move of ${fsg(jpy.chg,3)} on the day.`,`Rate differentials remain the main driver: the U.S. 10-year yields ${yc[4].toFixed(2)}%.`]],
+  ['FX',`EUR/USD ${eur.pct>=0?'edges up':'slips'} to ${fx(eur.last,4)}`,[`The euro last traded at ${fx(eur.last,4)} dollars, ${fsg(eur.chg*1e4,0)} pips versus the prior close of ${fx(eur.prev,4)}.`]],
+  ['EUROPE',`European close: Euro Stoxx 50 ${fpct(sx.pct)}, FTSE 100 ${fpct(ft.pct)}`,[`The Euro Stoxx 50 finished near ${fx(sx.last,0)} while the FTSE 100 ended around ${fx(ft.last,0)}.`]],
+  ['ASIA',`Nikkei 225 ends ${nk.pct>=0?'up':'down'} ${Math.abs(nk.pct).toFixed(2)}% at ${fx(nk.last,0)}`,[`Tokyo's benchmark closed at ${fx(nk.last,0)}, with USD/JPY at ${fx(jpy.last,2)} during the session.`]],
+  ['RATES',`Curve check: 3M-10Y ${m3<0?'inverted at':'positive at'} ${m3}bp; 5s30s ${s530}bp`,[`The 3-month to 10-year spread stands at ${m3}bp and the 5s30s at ${s530}bp. The 2s5s10s butterfly is ${bp(2*yc[3]-yc[2]-yc[4])}bp.`]],
+  ['MKT DESK',`Small caps ${iwm.pct>spy.pct?'outperform':'lag'} large caps by ${Math.abs(iwm.pct-spy.pct).toFixed(2)} pts; IWM ${fpct(iwm.pct)}`,[`IWM trades at ${fx(iwm.last)} versus SPY at ${fx(spy.last)}.`]],
+ ];
+}
+function tickerItems(sym,r){
+ const m=getMeta(sym);const b=getBars(sym);const n=b.length;const st=priceStats(b);const q=quote(sym);const dp=dps(sym);
+ const c=b.map(x=>x.c);const rs=rsi(c,14)[n-1];const a50=sma(c,50),a200=sma(c,200);let cross=0;
+ for(let i=n-1;i>200;i--){if((a50[i]>a200[i])!==(a50[i-1]>a200[i-1])){cross=n-1-i;break;}}
+ const above=a50[n-1]>a200[n-1];const v20=mean(b.slice(Math.max(0,n-22),n-2).map(x=>x.v));const vr=v20&&n>2?b[n-2].v/v20:0;const spy=priceStats(getBars('SPY'));const nm=m.name;const it=[];
+ it.push(['MKT DESK',`${nm} ${q.pct>=0?'rises':'falls'} ${Math.abs(q.pct).toFixed(2)}% to ${fx(q.last,dp)}`,[`${sym} last traded at ${fx(q.last,dp)}, ${q.chg>=0?'up':'down'} ${fx(Math.abs(q.chg),dp)} from the prior close of ${fx(q.prev,dp)}.`,`Over five sessions the instrument is ${fpct(st.r5d)} versus ${fpct(spy.r5d)} for SPY; year to date it is ${fpct(st.ytd)}.`]]);
+ if(vr)it.push(['MKT DESK',`${sym} prior-session volume ran ${vr.toFixed(1)}x its 20-day average`,[`Volume in the previous session was ${fbig(b[n-2].v)} against a 20-day average of ${fbig(v20)}.`]]);
+ if(rs!=null)it.push(['TECHNICALS',`${sym} 14-day RSI at ${rs.toFixed(1)}: ${rs>70?'overbought':rs<30?'oversold':'neutral'} reading`,[`Wilder's 14-day RSI stands at ${rs.toFixed(1)}. Readings above 70 are conventionally treated as overbought and below 30 as oversold.`]]);
+ if(a200[n-1]!=null)it.push(['TECHNICALS',`${sym} 50-day average ${above?'above':'below'} its 200-day${cross?`; last cross ${cross} sessions ago`:''}`,[`The 50-day simple moving average is ${fx(a50[n-1],dp)} and the 200-day is ${fx(a200[n-1],dp)}.`,`Run BT ${sym} SMA to see how a 50/200 crossover rule would have performed on this series.`]]);
+ const off=(st.last/st.hi-1)*100;it.push(['MKT DESK',off>-2?`${sym} trades within ${Math.abs(off).toFixed(1)}% of its 52-week high`:`${sym} sits ${Math.abs(off).toFixed(1)}% below its 52-week high of ${fx(st.hi,dp)}`,[`52-week range: ${fx(st.lo,dp)} to ${fx(st.hi,dp)}. One-year return: ${fpct(st.r1y)}.`]]);
+ it.push(['DERIVS',`${sym} 20-day realized vol ${st.rv.toFixed(1)}%; front-month implied near ${(m.vol*100*(.95+.2*r())).toFixed(1)}%`,[`Open OMON ${sym} to view the chain, implied volatility smile and open interest by strike.`]]);
+ if(m.type==='EQUITY'){const f=getFin(sym);const v=valuation(sym,q.last);
+  it.push(['FILINGS',`${nm} annual report: revenue $${fbig(f.latest.rev)} (${fpct(f.latest.g*100,1)} YoY), net income $${fbig(f.latest.ni)}`,[`Operating margin was ${(f.latest.om*100).toFixed(1)}% and diluted EPS $${f.latest.eps.toFixed(2)}. Free cash flow totaled $${fbig(f.latest.fcf)}.`,`See FA ${sym} for the full income statement, balance sheet and cash-flow history.`]]);
+  const pt=q.last*(1+(r()*.3-.08));const up=pt>q.last;it.push(['RESEARCH',`Sell-side desk ${up?'lifts':'trims'} ${sym} target to ${fx(pt,0)}; stance ${up?'constructive':'neutral'}`,[`The simulated note puts its target at ${fx(pt,0)}, implying ${fpct((pt/q.last-1)*100,1)} from the last price.`]]);
+  it.push(['SECTOR',`${m.sector} shares active; ${sym} at ${fmult(v.pe)} trailing earnings, ${fmult(v.evE)} EV/EBITDA`,[`Compare against peers with RV ${peers(sym).slice(0,4).join(' ')}.`]]);
+  it.push(['EARNINGS',`${nm} next report expected in about ${2+Math.floor(r()*9)} weeks; trailing EPS $${f.latest.eps.toFixed(2)}`,[`Trailing revenue growth is ${fpct(f.latest.g*100,1)}.`]]);
+  if(m.div>0)it.push(['CORP',`${nm} indicated dividend yield ${(v.dy*100).toFixed(2)}% at current price`,[`Trailing dividends paid totaled $${fbig(f.latest.divs)}.`]]);
+ }else if(m.type==='ETF')it.push(['FUNDS',`${m.name}: assets near $${fbig(m.aum)}, expense ratio ${(m.er*100).toFixed(3)}%`,[m.desc]]);
+ return it;
+}
+function genNews(sym){
+ const m=getMeta(sym);const r=rng('NEWS:'+sym+':'+DATES[ND-1]);const mac=shuffle(macroItems(),r);
+ let tk=[];if(m.type==='EQUITY'||m.type==='ETF')tk=tickerItems(sym,r);else{const q=quote(sym);const dp=dps(sym);tk=[['MKT DESK',`${m.name} ${q.pct>=0?'up':'down'} ${Math.abs(q.pct).toFixed(2)}% at ${fx(q.last,dp)}`,[`${sym} last at ${fx(q.last,dp)} versus a prior close of ${fx(q.prev,dp)}.`,m.desc]]];}
+ const merged=[];let i=0,j=0;while(i<tk.length||j<mac.length){if(i<tk.length)merged.push([...tk[i++],sym]);if(i<tk.length&&r()<.6)merged.push([...tk[i++],sym]);if(j<mac.length)merged.push([...mac[j++],'MACRO']);}
+ let t=Date.now()-Math.floor(r()*4)*60000;return merged.map((x,k)=>{const o={id:sym+'-'+k,ts:t,src:x[0],head:x[1],body:x[2],sym:x[3]};t-=(6+Math.floor(r()*150))*60000;return o;});
+}
+function makeFlash(sym){const q=quote(sym);const b=getBars(sym);const bar=b[b.length-1];const dp=dps(sym);const nearH=bar.c>=bar.h*.999,nearL=bar.c<=bar.l*1.001;
+ const tail=nearH?'pressing session high':nearL?'testing session low':q.pct>=0?'holding gains':'holding losses';
+ return {id:'F'+Date.now()+Math.random(),ts:Date.now(),src:'FLASH',head:`${sym} ${fx(q.last,dp)} (${fpct(q.pct)}), ${tail}`,body:[`Session range ${fx(bar.l,dp)} to ${fx(bar.h,dp)}; last ${fx(q.last,dp)}.`],sym};}
+
+/* ================= CSV ================= */
+function parseCSV(text){
+ const lines=text.split(/\r?\n/).filter(l=>l.trim());if(lines.length<2)throw new Error('CSV is empty');
+ const split=l=>l.split(',').map(s=>s.trim().replace(/^"|"$/g,''));const hdr=split(lines[0]).map(s=>s.toLowerCase());const ix=k=>hdr.indexOf(k);
+ let iD=ix('date'),iO=ix('open'),iH=ix('high'),iL=ix('low'),iC=ix('close'),iV=ix('volume'),start=1;
+ if(iD<0||iC<0){if(isNaN(parseFloat(split(lines[0])[4])))throw new Error('Header must be Date,Open,High,Low,Close,Volume');[iD,iO,iH,iL,iC,iV]=[0,1,2,3,4,5];start=0;}
+ const toISO=s=>{if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);const d=new Date(s);if(isNaN(d))return null;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+ const num=(p,i)=>i>=0?parseFloat(p[i]):NaN;const seen=new Map();
+ for(let k=start;k<lines.length;k++){const p=split(lines[k]);const t=toISO(p[iD]||'');const c=num(p,iC);if(!t||!isFinite(c)||c<=0)continue;
+  const o=isFinite(num(p,iO))?num(p,iO):c,h=isFinite(num(p,iH))?num(p,iH):Math.max(o,c),l=isFinite(num(p,iL))?num(p,iL):Math.min(o,c),v=isFinite(num(p,iV))?num(p,iV):0;
+  seen.set(t,{t,o,h:Math.max(h,o,c),l:Math.min(l,o,c),c,v});}
+ const out=[...seen.values()].sort((a,b)=>a.t<b.t?-1:1);if(out.length<20)throw new Error(`Only ${out.length} valid rows (need 20+)`);return out;
+}
+
+/* ================= CANVAS ================= */
+function Canvas({draw}){
+ const wrap=useRef(null),cv=useRef(null),hv=useRef(null),raf=useRef(0);const [sz,setSz]=useState({w:0,h:0});
+ useLayoutEffect(()=>{const el=wrap.current;const upd=()=>{const r=el.getBoundingClientRect();const w=Math.floor(r.width),h=Math.floor(r.height);setSz(s=>s.w===w&&s.h===h?s:{w,h});};upd();const ro=new ResizeObserver(upd);ro.observe(el);return ()=>ro.disconnect();},[]);
+ const paint=useCallback(()=>{const c=cv.current;if(!c||sz.w<20||sz.h<20)return;const dpr=window.devicePixelRatio||1;const W=Math.round(sz.w*dpr),H=Math.round(sz.h*dpr);if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+  const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,sz.w,sz.h);ctx.font='11px '+MONO;ctx.textBaseline='middle';ctx.lineWidth=1;ctx.setLineDash([]);
+  try{draw(ctx,sz.w,sz.h,hv.current);}catch(e){console.error(e);}},[draw,sz]);
+ useEffect(()=>{paint();},[paint]);
+ const move=e=>{const r=cv.current.getBoundingClientRect();hv.current={x:e.clientX-r.left,y:e.clientY-r.top};cancelAnimationFrame(raf.current);raf.current=requestAnimationFrame(paint);};
+ const leave=()=>{hv.current=null;cancelAnimationFrame(raf.current);paint();};
+ return <div ref={wrap} className="cvwrap"><canvas ref={cv} style={{width:sz.w+'px',height:sz.h+'px'}} onMouseMove={move} onMouseLeave={leave}/></div>;
+}
+function drawBox(ctx,lines,x,y,right){ctx.textAlign='left';let w=0;for(const [t] of lines)w=Math.max(w,ctx.measureText(t).width);w+=14;const h=lines.length*14+8;const bx=right?x-w:x;
+ ctx.fillStyle='rgba(0,0,0,.9)';ctx.fillRect(bx,y,w,h);ctx.strokeStyle=C.amber;ctx.strokeRect(bx+.5,y+.5,w-1,h-1);lines.forEach(([t,c],k)=>{ctx.fillStyle=c;ctx.fillText(t,bx+7,y+11+k*14);});}
+function xLabel(b,tf){if(b.lbl)return tf==='5D'?b.t.slice(5,10).replace('-','/')+' '+b.lbl:b.lbl;const y=b.t.slice(2,4),mo=MON[+b.t.slice(5,7)-1],d=b.t.slice(8,10);if(tf==='5Y'||tf==='2Y')return mo+" '"+y;if(tf==='1Y')return mo+" '"+y;return mo+' '+d;}
+function drawPrice(ctx,W,H,hv,D,o){
+ const {bars,s50,s200,sym,tf}=D;const n=bars.length;if(n<2){ctx.fillStyle=C.gray;ctx.fillText('INSUFFICIENT DATA',12,16);return;}
+ const dp=dps(sym);const padL=4,padR=72,padT=6,axB=18;const hasV=bars.some(b=>b.v>0);const tot=H-padT-axB;const pH=hasV?Math.floor(tot*.8):tot;const vT=padT+pH+2,vH=tot-pH-2;
+ let lo=Infinity,hi=-Infinity;for(const b of bars){if(b.l<lo)lo=b.l;if(b.h>hi)hi=b.h;}
+ const ser=[];if(o.sma50)ser.push([s50,C.s50,'SMA50']);if(o.sma200)ser.push([s200,C.s200,'SMA200']);
+ for(const [s] of ser)for(const v of s)if(v!=null){if(v<lo)lo=v;if(v>hi)hi=v;}
+ const pd=(hi-lo)*.06||Math.abs(hi)*.01||1;lo-=pd;hi+=pd;const pw=W-padL-padR,step=pw/n;const X=i=>padL+step*(i+.5),Y=v=>padT+(hi-v)/(hi-lo)*pH;
+ ctx.textAlign='left';for(const v of niceTicks(lo,hi,Math.max(3,Math.floor(pH/42)))){const y=Math.round(Y(v))+.5;if(y<padT||y>padT+pH)continue;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();ctx.fillStyle=C.gray;ctx.fillText(fx(v,dp),W-padR+6,y);}
+ ctx.textAlign='center';const nl=Math.max(2,Math.floor(pw/(tf==='5D'?120:90)));const ev=Math.max(1,Math.ceil(n/nl));
+ for(let i=0;i<n;i+=ev){const x=Math.round(X(i))+.5;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+tot);ctx.stroke();ctx.fillStyle=C.gray;const xl=xLabel(bars[i],tf);const hw=ctx.measureText(xl).width/2+2;ctx.fillText(xl,clamp(x,padL+hw,W-padR-hw),H-axB/2);}
+ ctx.strokeStyle=C.axis;ctx.strokeRect(padL+.5,padT+.5,pw,tot);
+ if(hasV){ctx.beginPath();ctx.moveTo(padL,vT-1.5);ctx.lineTo(W-padR,vT-1.5);ctx.stroke();let mv=0;for(const b of bars)if(b.v>mv)mv=b.v;const bw=Math.max(1,step*.7);
+  for(let i=0;i<n;i++){const b=bars[i];const h=mv?b.v/mv*(vH-3):0;ctx.fillStyle=b.c>=b.o?'rgba(0,255,0,.32)':'rgba(255,51,51,.32)';ctx.fillRect(X(i)-bw/2,vT+vH-h,bw,h);}
+  ctx.fillStyle=C.gray;ctx.textAlign='left';ctx.fillText('VOL '+fbig(mv),W-padR+6,vT+8);}
+ ctx.save();ctx.beginPath();ctx.rect(padL,padT,pw,pH);ctx.clip();
+ if(step>=4){const bw=Math.max(1,Math.min(step*.66,16));for(let i=0;i<n;i++){const b=bars[i];const up=b.c>=b.o;const col=up?C.up:C.dn;const x=Math.round(X(i))+.5;
+   ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(x,Y(b.h));ctx.lineTo(x,Y(b.l));ctx.stroke();const y1=Y(Math.max(b.o,b.c)),y2=Y(Math.min(b.o,b.c));const bx=Math.round(x-bw/2),bh=Math.max(1,y2-y1);
+   if(up&&bw>=3){ctx.fillStyle='#000';ctx.fillRect(bx,y1,Math.round(bw),bh);ctx.strokeRect(bx+.5,Math.round(y1)+.5,Math.round(bw)-1,Math.max(0,Math.round(bh)-1));}else{ctx.fillStyle=col;ctx.fillRect(bx,y1,Math.max(1,Math.round(bw)),bh);}}}
+ else{ctx.beginPath();for(let i=0;i<n;i++){const y=Y(bars[i].c);i?ctx.lineTo(X(i),y):ctx.moveTo(X(i),y);}ctx.strokeStyle=C.amber;ctx.lineWidth=1.5;ctx.stroke();
+  ctx.lineTo(X(n-1),padT+pH);ctx.lineTo(X(0),padT+pH);ctx.closePath();const g=ctx.createLinearGradient(0,padT,0,padT+pH);g.addColorStop(0,'rgba(255,153,0,.25)');g.addColorStop(1,'rgba(255,153,0,0)');ctx.fillStyle=g;ctx.fill();ctx.lineWidth=1;}
+ for(const [s,col] of ser){ctx.strokeStyle=col;ctx.lineWidth=1.2;ctx.beginPath();let on=false;for(let i=0;i<n;i++){const v=s[i];if(v==null){on=false;continue;}if(!on){ctx.moveTo(X(i),Y(v));on=true;}else ctx.lineTo(X(i),Y(v));}ctx.stroke();}
+ ctx.restore();ctx.lineWidth=1;
+ const last=bars[n-1].c,ly=Y(last);ctx.setLineDash([3,3]);ctx.strokeStyle='rgba(255,153,0,.55)';ctx.beginPath();ctx.moveTo(padL,Math.round(ly)+.5);ctx.lineTo(W-padR,Math.round(ly)+.5);ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle=C.amber;ctx.fillRect(W-padR+1,ly-8,padR-2,16);ctx.fillStyle='#000';ctx.textAlign='left';ctx.fillText(fx(last,dp),W-padR+5,ly);
+ if(hv&&hv.x>=padL&&hv.x<=W-padR&&hv.y>=padT&&hv.y<=padT+tot){
+  const i=clamp(Math.floor((hv.x-padL)/step),0,n-1);const b=bars[i];const x=Math.round(X(i))+.5;
+  ctx.strokeStyle='rgba(255,255,255,.5)';ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+tot);ctx.moveTo(padL,Math.round(hv.y)+.5);ctx.lineTo(W-padR,Math.round(hv.y)+.5);ctx.stroke();ctx.setLineDash([]);
+  if(hv.y<=padT+pH){const pv=hi-(hv.y-padT)/pH*(hi-lo);ctx.fillStyle='#444';ctx.fillRect(W-padR+1,hv.y-8,padR-2,16);ctx.fillStyle='#fff';ctx.fillText(fx(pv,dp),W-padR+5,hv.y);}
+  const pc=i>0?bars[i-1].c:b.o;const ch=(b.c/pc-1)*100;
+  const L=[[b.t,C.amber],[`O ${fx(b.o,dp)}  H ${fx(b.h,dp)}`,'#fff'],[`L ${fx(b.l,dp)}  C ${fx(b.c,dp)}`,'#fff'],[`CHG ${fpct(ch)}`,ch>=0?C.up:C.dn]];
+  if(hasV)L.push([`VOL ${fbig(b.v)}`,'#aaa']);for(const [s,col,lb] of ser)if(s[i]!=null)L.push([`${lb} ${fx(s[i],dp)}`,col]);
+  const right=hv.x<padL+240;drawBox(ctx,L,right?W-padR-8:padL+8,padT+8,right);}
+}
+function drawBT(ctx,W,H,hv,R,mode){
+ const n=R.dates.length;const A=mode==='DD'?R.S.dd:R.cumS,B=mode==='DD'?R.B.dd:R.cumB;const padL=4,padR=58,padT=18,axB=16;const pw=W-padL-padR,ph=H-padT-axB;if(pw<30||ph<30||n<2)return;
+ let lo=0,hi=0;for(let i=0;i<n;i++){lo=Math.min(lo,A[i],B[i]);hi=Math.max(hi,A[i],B[i]);}const pd=(hi-lo)*.06||1;lo-=pd;hi+=mode==='DD'?pd*.4:pd;
+ const X=i=>padL+i/(n-1)*pw,Y=v=>padT+(hi-v)/(hi-lo)*ph;
+ ctx.textAlign='left';for(const v of niceTicks(lo,hi,Math.max(3,Math.floor(ph/36)))){const y=Math.round(Y(v))+.5;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();ctx.fillStyle=C.gray;ctx.fillText(v.toFixed(Math.abs(hi-lo)<10?1:0)+'%',W-padR+5,y);}
+ ctx.textAlign='center';let py='';const minGap=pw/Math.max(2,Math.floor(pw/70));let lastX=-1e9;for(let i=0;i<n;i++){const y=R.dates[i].slice(0,4);if(y!==py){py=y;const x=X(i);if(x-lastX>=minGap*.8&&x>padL+14&&x<W-padR-14){ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(Math.round(x)+.5,padT);ctx.lineTo(Math.round(x)+.5,padT+ph);ctx.stroke();ctx.fillStyle=C.gray;ctx.fillText(y,x,H-axB/2);lastX=x;}}}
+ ctx.strokeStyle=C.axis;ctx.strokeRect(padL+.5,padT+.5,pw,ph);const z=Math.round(Y(0))+.5;ctx.strokeStyle=C.gray;ctx.beginPath();ctx.moveTo(padL,z);ctx.lineTo(W-padR,z);ctx.stroke();
+ const line=(arr,col,w)=>{ctx.beginPath();for(let i=0;i<n;i++){i?ctx.lineTo(X(i),Y(arr[i])):ctx.moveTo(X(i),Y(arr[i]));}ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke();ctx.lineWidth=1;};
+ if(mode==='DD'){ctx.beginPath();ctx.moveTo(X(0),Y(0));for(let i=0;i<n;i++)ctx.lineTo(X(i),Y(B[i]));ctx.lineTo(X(n-1),Y(0));ctx.closePath();ctx.fillStyle='rgba(255,51,51,.18)';ctx.fill();line(B,'rgba(255,51,51,.85)',1);line(A,C.amber,1.4);}
+ else{line(B,'#FFFFFF',1);line(A,C.amber,1.5);}
+ ctx.textAlign='left';ctx.fillStyle=C.amber;ctx.fillRect(padL+6,6,8,8);ctx.fillText('STRAT',padL+18,10);ctx.fillStyle=mode==='DD'?C.dn:'#fff';ctx.fillRect(padL+66,6,8,8);ctx.fillText('B&H',padL+78,10);ctx.fillStyle=C.gray;ctx.fillText(mode==='DD'?'DRAWDOWN %':'CUMULATIVE RETURN %',padL+112,10);
+ if(hv&&hv.x>=padL&&hv.x<=W-padR&&hv.y>=padT&&hv.y<=padT+ph){const i=clamp(Math.round((hv.x-padL)/pw*(n-1)),0,n-1);const x=Math.round(X(i))+.5;ctx.strokeStyle='rgba(255,255,255,.5)';ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+ph);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=C.amber;ctx.beginPath();ctx.arc(X(i),Y(A[i]),3,0,7);ctx.fill();ctx.fillStyle=mode==='DD'?C.dn:'#fff';ctx.beginPath();ctx.arc(X(i),Y(B[i]),3,0,7);ctx.fill();
+  const right=hv.x<padL+170;drawBox(ctx,[[R.dates[i],C.amber],[`STRAT ${fpct(A[i])}`,C.amber],[`B&H   ${fpct(B[i])}`,mode==='DD'?C.dn:'#fff'],[`DIFF  ${fsg(A[i]-B[i])}pp`,A[i]>=B[i]?C.up:C.dn]],right?W-padR-8:padL+8,padT+6,right);}
+}
+function drawCurve(ctx,W,H,hv,series){
+ const padL=46,padR=16,padT=22,padB=24;const pw=W-padL-padR,ph=H-padT-padB;if(pw<40||ph<40)return;
+ const xs=TENORS.map(t=>Math.sqrt(t[1]));const x0=xs[0],x1=xs[xs.length-1];const X=k=>padL+(xs[k]-x0)/(x1-x0)*pw;
+ let lo=Infinity,hi=-Infinity;for(const s of series)for(const v of s.v){lo=Math.min(lo,v);hi=Math.max(hi,v);}const pd=(hi-lo)*.15||.1;lo-=pd;hi+=pd;const Y=v=>padT+(hi-v)/(hi-lo)*ph;
+ ctx.textAlign='right';for(const v of niceTicks(lo,hi,Math.max(3,Math.floor(ph/34)))){const y=Math.round(Y(v))+.5;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();ctx.fillStyle=C.gray;ctx.fillText(v.toFixed(2)+'%',padL-6,y);}
+ ctx.textAlign='center';TENORS.forEach((t,k)=>{const x=Math.round(X(k))+.5;ctx.strokeStyle=C.grid;ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+ph);ctx.stroke();ctx.fillStyle=C.gray;ctx.fillText(t[0],x,H-padB/2);});
+ ctx.strokeStyle=C.axis;ctx.strokeRect(padL+.5,padT+.5,pw,ph);
+ for(const s of series){ctx.setLineDash(s.dash||[]);ctx.strokeStyle=s.c;ctx.lineWidth=s.w||1;ctx.beginPath();s.v.forEach((v,k)=>k?ctx.lineTo(X(k),Y(v)):ctx.moveTo(X(k),Y(v)));ctx.stroke();ctx.setLineDash([]);ctx.lineWidth=1;
+  if(s.dots){s.v.forEach((v,k)=>{ctx.fillStyle=s.c;ctx.beginPath();ctx.arc(X(k),Y(v),3.5,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(v.toFixed(3),clamp(X(k),padL+20,W-padR-20),Y(v)-11);});}}
+ let lx=padL+6;ctx.textAlign='left';for(const s of series){ctx.fillStyle=s.c;ctx.fillRect(lx,7,8,8);ctx.fillText(s.lbl,lx+12,11);lx+=ctx.measureText(s.lbl).width+28;}
+ if(hv&&hv.x>=padL-10&&hv.x<=W-padR+10){let k=0,bd=1e9;TENORS.forEach((_,j)=>{const d=Math.abs(X(j)-hv.x);if(d<bd){bd=d;k=j;}});const x=Math.round(X(k))+.5;ctx.strokeStyle='rgba(255,255,255,.5)';ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+ph);ctx.stroke();ctx.setLineDash([]);
+  const right=X(k)>W/2;drawBox(ctx,[[TENORS[k][0]+' TENOR',C.amber],...series.map(s=>[`${s.lbl.padEnd(8)} ${s.v[k].toFixed(3)}%`,s.c==='#666666'?'#aaa':s.c])],right?x-10:x+10,padT+24,right);}
+}
+function Spark({vals,h=46}){if(!vals||vals.length<2)return null;let lo=Math.min(...vals),hi=Math.max(...vals);if(hi===lo)hi=lo+1;const W=300;const pts=vals.map((v,i)=>`${(i/(vals.length-1)*W).toFixed(1)},${((hi-v)/(hi-lo)*(h-4)+2).toFixed(1)}`).join(' ');
+ const up=vals[vals.length-1]>=vals[0];return <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{width:'100%',height:h,display:'block'}}><polyline points={pts} fill="none" stroke={up?C.up:C.dn} strokeWidth="1.2" vectorEffect="non-scaling-stroke"/></svg>;}
+
+/* ================= VIEWS ================= */
+const Empty=({msg})=><div className="empty">{msg}</div>;
+function GPView({sym,tf,onTf,tick,opt,setOpt}){
+ const intra=tf==='1D'||tf==='5D';const liveIntra=MODE==='LIVE'&&intra&&!CSV_SYMS.has(sym)&&!isSimSym(sym);const [ib,setIb]=useState(null);const [ie,setIe]=useState(null);const bucket=Math.floor(tick/3);
+ useEffect(()=>{if(!liveIntra)return;let on=true;setIe(null);api(`/api/intraday?sym=${encodeURIComponent(sym)}&tf=${tf}`).then(j=>{if(on)setIb({key:sym+tf,bars:j.bars||[]});}).catch(e=>{if(on)setIe(e.message);});return ()=>{on=false;};},[sym,tf,bucket,liveIntra]);
+ const D=useMemo(()=>{if(liveIntra){if(!ib||ib.key!==sym+tf||ib.bars.length<2)return null;const cl=ib.bars.map(b=>b.c);return {bars:ib.bars,s50:sma(cl,50),s200:sma(cl,200),intra:true,sym,tf};}return buildSeries(sym,tf);},[sym,tf,tick,ib,liveIntra]);
+ const draw=useCallback((ctx,W,H,hv)=>{if(D)drawPrice(ctx,W,H,hv,D,opt);else{ctx.fillStyle=C.gray;ctx.textAlign='left';ctx.fillText(ie?'INTRADAY UNAVAILABLE: '+ie:'LOADING INTRADAY…',12,16);}},[D,opt,ie]);
+ const m=getMeta(sym),q=quote(sym),dp=dps(sym);const pr=D&&D.bars.length>1?(D.bars[D.bars.length-1].c/(D.intra?D.bars[0].o:D.bars[0].c)-1)*100:null;
+ return <div className="fill">
+  <div className="sub"><span className="amb b">{sym}</span><span className="dim" style={{maxWidth:220,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{m.name}</span><span className="w b">{fx(q.last,dp)}</span><span className={cls(q.chg)}>{fsg(q.chg,dp)} ({fpct(q.pct)})</span><span className="mut">{tf}</span><span className={cls(pr)}>{fpct(pr)}</span>{CSV_SYMS.has(sym)&&<span className="amb">[CSV]</span>}{isSimSym(sym)&&<span className="neg">[SIMULATED · NO LIVE DATA]</span>}
+   <span className="sp"/>{TFS.map(t=><button key={t} className={'btn'+(t===tf?' on':'')} onClick={()=>onTf(t)}>{t}</button>)}
+   <button className={'btn'+(opt.sma50?' on':'')} onClick={()=>setOpt(o=>({...o,sma50:!o.sma50}))}><span className="sw" style={{background:C.s50}}/>SMA50</button>
+   <button className={'btn'+(opt.sma200?' on':'')} onClick={()=>setOpt(o=>({...o,sma200:!o.sma200}))}><span className="sw" style={{background:C.s200}}/>SMA200</button></div>
+  <div className="cvhost"><Canvas draw={draw}/></div></div>;
+}
+function KV({title,rows}){return <div><div className="kvh">{title}</div>{rows.map(([k,v,c],i)=><div className="kvr" key={i}><span>{k}</span><span className={c||''}>{v}</span></div>)}</div>;}
+function useFin(sym){const [,force]=useState(0);const type=getMeta(sym).type;
+ useEffect(()=>{if(MODE==='LIVE'&&type==='EQUITY'&&!(sym in REAL.fin)){let on=true;ensureFin(sym).then(()=>{if(on)force(x=>x+1);});return ()=>{on=false;};}},[sym,type]);
+ if(MODE!=='LIVE')return getFin(sym);if(type!=='EQUITY')return null;return sym in REAL.fin?REAL.fin[sym]:undefined;}
+const pcx=(x,d=1)=>x==null||!isFinite(x)?'—':(x*100).toFixed(d)+'%';
+function DESView({sym,tick}){
+ const f=useFin(sym);const live=MODE==='LIVE';const m=getMeta(sym);const b=getBars(sym);const q=quote(sym);const st=priceStats(b);const dp=dps(sym);const v=m.type==='EQUITY'&&f?valuation(sym,q.last):null;
+ const beta=live?(sym==='SPY'?1:realBeta(sym)):m.beta;const P=f&&f.profile;
+ const pxRows=[['LAST',fx(q.last,dp)],['CHANGE',`${fsg(q.chg,dp)} (${fpct(q.pct)})`,cls(q.chg)],['52W HIGH',fx(st.hi,dp)],['52W LOW',fx(st.lo,dp)],['1M',fpct(st.r1m),cls(st.r1m)],['3M',fpct(st.r3m),cls(st.r3m)],['YTD',fpct(st.ytd),cls(st.ytd)],['1Y',fpct(st.r1y),cls(st.r1y)]];
+ const trRows=[['AVG VOL (30D)',st.avgV?fbig(st.avgV):'n/a'],['REALIZED VOL 20D',st.rv.toFixed(1)+'%'],[live?'BETA (2Y vs SPY)':'BETA (MODEL)',beta==null?'—':beta.toFixed(2)],['HISTORY',`${b[0].t} → ${b[b.length-1].t}`]];
+ let mid=null;
+ if(m.type==='EQUITY'){
+  if(f===undefined)mid=<KV title="VALUATION" rows={[['LOADING SEC EDGAR…','']]}/>;
+  else if(!v)mid=<KV title="VALUATION" rows={[['FINANCIALS',live?(REAL.finErr[sym]||'not available').slice(0,60):'n/a']]}/>;
+  else mid=<KV title={live?'VALUATION (LAST FY)':'VALUATION'} rows={[['MKT CAP',fbig(v.mcap)],['ENTERPRISE VAL',fbig(v.ev)],[live?'P/E (LAST FY)':'P/E (TTM)',fmult(v.pe)],...(live?[]:[['P/E (FWD EST)',fmult(v.fpe)]]),['P/S',fmult(v.ps)],['P/B',fmult(v.pb)],['EV/EBITDA',fmult(v.evE)],['DIV YIELD',pcx(v.dy,2)],['FCF YIELD',pcx(v.fcfy,2)],['EPS (DILUTED)',v.eps==null?'—':'$'+v.eps.toFixed(2)],['GROSS MARGIN',pcx(v.gm)],['OP MARGIN',pcx(v.om)],['REV GROWTH',v.g==null?'—':fpct(v.g*100,1),cls(v.g)]]}/>;}
+ else if(m.type==='ETF')mid=<KV title="FUND" rows={live?[['EXCHANGE',m.exch||'—'],['CURRENCY',m.ccy||'—'],...(m.known?[['CATEGORY',m.cat],['EXPENSE RATIO (REF)',(m.er*100).toFixed(3)+'%']]:[])]:[['CATEGORY',m.cat],['AUM',fbig(m.aum)],['EXPENSE RATIO',(m.er*100).toFixed(3)+'%'],['EXCHANGE',m.exch]]}/>;
+ else mid=<KV title="INSTRUMENT" rows={[['TYPE',m.type],['REGION',m.region||'—'],['QUOTE',m.ccy||'—'],['DECIMALS',String(dp)]]}/>;
+ const prof=live?(m.type==='EQUITY'?[['INDUSTRY (SIC)',P&&P.sic?P.sic:'—'],['EXCHANGE',m.exch||'—'],['HQ',P&&P.city?`${P.city}, ${P.state||''}`:'—'],['FISCAL YEAR END',P&&P.fye?P.fye.slice(0,2)+'/'+P.fye.slice(2):'—'],['SHARES OUT',f&&f.sharesOut?fbig(f.sharesOut):'—'],['SEC CIK',P?String(P.cik):'—']]:[['TYPE',m.type],['EXCHANGE',m.exch||'—'],['CURRENCY',m.ccy||'—']])
+  :(m.type==='EQUITY'?[['SECTOR',m.sector],['INDUSTRY',m.industry],['EXCHANGE',m.exch],['HQ',m.hq],['EMPLOYEES',m.emp.toLocaleString()],['SHARES OUT',fbig(m.sh*1e9)]]:[['TYPE',m.type],['NAME',m.name]]);
+ const desc=(!m.real||m.known)?m.desc:(P?`${P.name}. SEC industry classification: ${P.sic||'n/a'}.`:`${m.name}${m.exch?' · '+m.exch:''}`);
+ const pos=st.hi>st.lo?clamp((q.last-st.lo)/(st.hi-st.lo),0,1):.5;
+ return <div>
+  <div className="desh"><span className="amb big b">{sym}</span><span className="w big">{m.name}</span><span className="mut">{m.exch} · {m.type}</span>{!live&&m.synthetic&&<span className="neg">NO REFERENCE DATA · SYNTHETIC ISSUER</span>}{isSimSym(sym)&&<span className="neg">NO LIVE DATA · SIMULATED</span>}{CSV_SYMS.has(sym)&&<span className="amb">PRICES FROM CSV</span>}</div>
+  <div className="desg"><KV title="PRICE" rows={pxRows}/>{mid}<div><KV title="PROFILE" rows={prof}/><KV title="TRADING" rows={trRows}/></div>
+   <div><div className="kvh">DESCRIPTION</div><div className="descr">{desc}</div><div className="kvh">1Y PRICE</div><Spark vals={b.slice(-252).map(x=>x.c)}/>
+    <div className="kvh">52-WEEK RANGE</div><div className="rng"><i style={{left:`calc(${(pos*100).toFixed(1)}% - 1px)`}}/></div><div className="kvr"><span>{fx(st.lo,dp)}</span><span className="dim">{(pos*100).toFixed(0)}% of range</span><span>{fx(st.hi,dp)}</span></div></div></div>
+  <div className="note">{live?`Prices: Yahoo Finance chart data (may be delayed). Fundamentals: SEC EDGAR 10-K XBRL${f&&f.asOf?', latest annual filing '+f.asOf:''}; ratios use the last fiscal year, not TTM.`:'Reference fields are illustrative; prices and fundamentals are simulated by the local engine.'}</div></div>;
+}
+function FAView({sym}){
+ const [tab,setTab]=useState('INCOME');const f=useFin(sym);const m=getMeta(sym);
+ if(f===undefined)return <Empty msg={`Loading ${sym} financial statements from SEC EDGAR…`}/>;
+ if(!f)return <Empty msg={m.type==='EQUITY'&&MODE==='LIVE'?`No SEC financials for ${sym}: ${REAL.finErr[sym]||'not found'}`:`FA is available for equities. ${sym} is a${m.type==='ETF'||m.type==='INDEX'?'n':''} ${m.type}. Try DES ${sym} or FA AAPL.`}/>;
+ const rows=f[{INCOME:'income',BALANCE:'balance',CASHFLOW:'cashflow'}[tab]];
+ const fmt=(v,k)=>v==null||!isFinite(v)?'—':k==='pct'?(v*100).toFixed(1)+'%':k==='eps'?(v<0?'-$':'$')+Math.abs(v).toFixed(2):k==='x'?v.toFixed(2)+'x':k==='sh'?fbig(v):fbig(v);
+ const yoy=(v,p,k)=>{if(p==null)return [null,''];if(v==null)return [null,'—'];if(k==='pct'){const d=(v-p)*100;return [d,(d>0?'+':'')+d.toFixed(1)+'pp'];}if(k==='x'){const d=v-p;return [d,fsg(d,2)];}if(!p)return [null,'—'];const d=(v-p)/Math.abs(p)*100;return [d,fpct(d,1)];};
+ return <div>
+  <div className="sub"><span className="amb b">{sym}</span><span className="dim">{m.name}</span><span className="mut">USD · ANNUAL · {MODE==='LIVE'?'SEC EDGAR 10-K XBRL'+(f.asOf?' · filed '+f.asOf:''):'SIMULATED'}</span><span className="sp"/>{['INCOME','BALANCE','CASHFLOW'].map(t=><button key={t} className={'btn'+(t===tab?' on':'')} onClick={()=>setTab(t)}>{t}</button>)}</div>
+  <table className="t"><thead><tr><th className="l">{tab==='INCOME'?'INCOME STATEMENT':tab==='BALANCE'?'BALANCE SHEET':'CASH FLOW'}</th>{f.years.map((y,i)=><React.Fragment key={y}><th>{y}</th><th>{i?'YOY':''}</th></React.Fragment>)}</tr></thead>
+   <tbody>{rows.map(([lbl,vals,k,key])=><tr key={lbl} className={key?'key':''}><td className="l">{lbl}</td>{vals.map((v,i)=>{const [d,s]=yoy(v,i?vals[i-1]:null,k);return <React.Fragment key={i}><td>{fmt(v,k)}</td><td className={d==null?'mut':cls(d)}>{s}</td></React.Fragment>;})}</tr>)}</tbody></table>
+  <div className="note">{MODE==='LIVE'?'As reported in annual 10-K XBRL data (fiscal-year labels use the period end date). Blank cells mean the company does not report that tag.':"Statements are generated deterministically from the ticker's reference profile; they are not reported figures."}</div></div>;
+}
+function OMONView({sym,tick}){
+ const m=getMeta(sym);const [ei,setEi]=useState(0);const exps=useMemo(expiries,[]);const [rc,setRc]=useState(null);const [re,setRe]=useState(null);
+ const live=MODE==='LIVE'&&!CSV_SYMS.has(sym)&&!isSimSym(sym);const noChain=m.type==='FX'||m.type==='RATE';const bucket=Math.floor(tick/6);
+ useEffect(()=>{if(!live||noChain)return;let on=true;api('/api/options?sym='+encodeURIComponent(sym),40000).then(j=>{if(on){setRc(j);setRe(null);}}).catch(e=>{if(on)setRe(e.message);});return ()=>{on=false;};},[sym,bucket,live,noChain]);
+ if(noChain)return <Empty msg={`No listed option chain for ${sym} (${m.type}). Try OMON SPY or OMON AAPL.`}/>;
+ if(live&&!rc&&!re)return <Empty msg={`Loading ${sym} option chain from Cboe delayed quotes…`}/>;
+ const q=quote(sym);const dp=dps(sym);const rf=curveAt(0)[0]/100;const realOk=live&&rc&&rc.expiries&&rc.expiries.length;let S,list,ex,rows,atmIV,src;
+ if(realOk){S=rc.spot||q.last;list=rc.expiries;const k=Math.min(ei,list.length-1);ex=list[k];let best=null;for(const r of ex.rows)if(!best||Math.abs(r.K-S)<Math.abs(best.K-S))best=r;rows=ex.rows.map(r=>({...r,atm:r===best}));
+  const ivs=[best&&best.c&&best.c.iv,best&&best.p&&best.p.iv].filter(x=>x>0);atmIV=ivs.length?mean(ivs):null;src=`Cboe delayed quotes${rc.asOf?' as of '+rc.asOf:''}. Shaded cells are in the money.`;}
+ else{S=q.last;list=exps;ex=exps[Math.min(ei,exps.length-1)];const ch=optionChain(sym,S,ex,rf);rows=ch.rows;atmIV=ch.atmIV;
+  src=live?`Cboe chain unavailable (${re||'no data'}). Showing MODELED Black-Scholes prices around the real spot price; these are not market quotes.`:'Black-Scholes prices on a modeled IV smile; shaded cells are in the money. Bid/ask, volume and open interest are simulated.';}
+ const n2=x=>x==null||!isFinite(x)?'—':x.toFixed(2),n1=x=>x==null||!isFinite(x)?'—':x.toFixed(1),ni=x=>x==null||!isFinite(x)?'—':Math.round(x).toLocaleString();
+ const sum=(f)=>rows.reduce((a,r)=>a+((f(r))||0),0);const cv=sum(r=>r.c&&r.c.vol),pv=sum(r=>r.p&&r.p.vol),coi=sum(r=>r.c&&r.c.oi),poi=sum(r=>r.p&&r.p.oi);
+ const cells=(o,itm)=>{const c=itm?'itm':'';if(!o)return [0,1,2,3,4,5,6].map(i=><td key={i} className={c+' mut'}>—</td>);
+  return [<td key="b" className={c}>{n2(o.bid)}</td>,<td key="a" className={c}>{n2(o.ask)}</td>,<td key="l" className={'w '+c}>{n2(o.last)}</td>,<td key="i" className={'amb '+c}>{n1(o.iv)}</td>,<td key="v" className={c}>{ni(o.vol)}</td>,<td key="o" className={'dimc '+c}>{ni(o.oi)}</td>,<td key="d" className={'dimc '+c}>{n2(o.d)}</td>];};
+ return <div>
+  <div className="sub"><span className="amb b">{sym}</span><span className="w">{fx(S,dp)}</span><span className={cls(q.pct)}>{fpct(q.pct)}</span><span className="mut">ATM IV</span><span className="amb">{atmIV==null?'—':atmIV.toFixed(1)+'%'}</span><span className="mut">P/C VOL</span><span>{cv?(pv/cv).toFixed(2):'—'}</span><span className="mut">P/C OI</span><span>{coi?(poi/coi).toFixed(2):'—'}</span>{!realOk&&<><span className="mut">r</span><span>{(rf*100).toFixed(2)}%</span></>}{live&&!realOk&&<span className="neg">MODELED</span>}<span className="sp"/>
+   {list.map((e,i)=><button key={e.ds} className={'btn'+(i===Math.min(ei,list.length-1)?' on':'')} onClick={()=>setEi(i)} title={e.days+' days'}>{e.ds.slice(5)}{e.monthly?'M':''}</button>)}</div>
+  <table className="t om"><thead><tr><th className="cs" colSpan={7}>CALLS · {ex.ds} ({ex.days}D)</th><th className="cs"></th><th className="cs" colSpan={7}>PUTS</th></tr>
+   <tr><th>BID</th><th>ASK</th><th>LAST</th><th>IV%</th><th>VOL</th><th>OI</th><th>Δ</th><th className="c">STRIKE</th><th>BID</th><th>ASK</th><th>LAST</th><th>IV%</th><th>VOL</th><th>OI</th><th>Δ</th></tr></thead>
+   <tbody>{rows.map(r=><tr key={r.K} className={r.atm?'atm':''}>{cells(r.c,r.K<S)}<td className="k">{fx(r.K,r.K%1?2:(r.K<100?2:0))}</td>{cells(r.p,r.K>S)}</tr>)}</tbody></table>
+  <div className="note">{src}</div></div>;
+}
+function RVView({tickers,tick,onPick}){
+ const rows=tickers.map(s=>{const m=getMeta(s);const q=quote(s);const st=priceStats(getBars(s));const v=m.type==='EQUITY'?valuation(s,q.last):null;
+  const h=x=>x==null||!isFinite(x)?null:x*100;return {s,name:m.name,last:q.last,pct:q.pct,mcap:v?v.mcap:(MODE==='LIVE'?null:m.aum||null),pe:v?.pe,evE:v?.evE,ps:v?.ps,gm:h(v&&v.gm),om:h(v&&v.om),nm:h(v&&v.nm),g:h(v&&v.g),dy:h(v&&v.dy),r1m:st.r1m,r3m:st.r3m,ytd:st.ytd,r1y:st.r1y,rv:st.rv};});
+ const cols=[['mcap','MKT CAP',x=>fbig(x),'hi'],['pe','P/E',fmult,'lo'],['evE','EV/EBITDA',fmult,'lo'],['ps','P/S',fmult,'lo'],['gm','GROSS M',x=>x==null?'—':x.toFixed(1)+'%','hi'],['om','OP M',x=>x==null?'—':x.toFixed(1)+'%','hi'],['nm','NET M',x=>x==null?'—':x.toFixed(1)+'%','hi'],['g','REV G',x=>fpct(x,1),'hi',1],['dy','DIV Y',x=>x==null?'—':x.toFixed(2)+'%','hi'],['r1m','1M',fpct,'hi',1],['r3m','3M',fpct,'hi',1],['ytd','YTD',fpct,'hi',1],['r1y','1Y',fpct,'hi',1],['rv','VOL20',x=>x==null||!isFinite(x)?'—':x.toFixed(1)+'%','lo']];
+ const best={};for(const [k,,,dir] of cols){let bi=-1,bv=null;rows.forEach((r,i)=>{const v=r[k];if(v==null||!isFinite(v)||(k!=='g'&&k.length<4&&k!=='dy'&&dir==='lo'&&v<=0))return;if(bv==null||(dir==='hi'?v>bv:v<bv)){bv=v;bi=i;}});best[k]=bi;}
+ return <div><div className="sub"><span className="amb b">RELATIVE VALUE</span><span className="mut">{tickers.join(' · ')}</span><span className="sp"/><span className="mut">amber = best in column · click row to load</span></div>
+  <table className="t"><thead><tr><th className="l">TICKER</th><th className="l">NAME</th><th>LAST</th><th>%CHG</th>{cols.map(c=><th key={c[0]}>{c[1]}</th>)}</tr></thead>
+   <tbody>{rows.map((r,i)=><tr key={r.s} className="click" onClick={()=>onPick(r.s)}><td className="l amb">{r.s}</td><td className="l dim" style={{maxWidth:160,overflow:'hidden',textOverflow:'ellipsis'}}>{r.name}</td><td className="w">{fx(r.last,dps(r.s))}</td><td className={cls(r.pct)}>{fpct(r.pct)}</td>
+    {cols.map(([k,,f,,sg])=><td key={k} className={(best[k]===i&&rows.length>1?'amb b ':'')+(sg?cls(r[k]):'')}>{f(r[k])}</td>)}</tr>)}</tbody></table></div>;
+}
+function YCRVView({tick}){
+ const cur=curveAt(0),d1=curveAt(1),w1=curveAt(5),m1=curveAt(21),y1=curveAt(252);
+ const draw=useCallback((ctx,W,H,hv)=>drawCurve(ctx,W,H,hv,[{v:y1,c:'#666666',lbl:'1Y AGO',dash:[2,3]},{v:m1,c:'#FFFFFF',lbl:'1M AGO',dash:[4,3]},{v:cur,c:C.amber,lbl:'CURRENT',w:2,dots:true}]),[tick]);
+ const bp=x=>Math.round(x*100);const sp=(c)=>[bp(c[4]-c[2]),bp(c[4]-c[0]),bp(c[5]-c[3]),bp(2*c[3]-c[2]-c[4]),bp(c[5]-c[2])];const S=sp(cur),S1=sp(d1),SM=sp(m1),SY=sp(y1);
+ const names=['2s10s','3M10Y','5s30s','2s5s10s FLY','2s30s'];const bpc=v=><span className={cls(v)}>{v>0?'+':''}{v}</span>;
+ return <div className="fill">
+  <div className="sub"><span className="amb b">U.S. TREASURY CURVE</span><span className="mut">{MODE==='LIVE'&&REAL.curve?`Treasury par yields (home.treasury.gov) · as of ${REAL.curve.dates[REAL.curve.dates.length-1]} · end of day`:MODE==='LIVE'?`Treasury feed unavailable (${REAL.curveErr||'error'}) · MODELED curve`:'10Y tied to ^TNX · other tenors modeled'}</span><span className="sp"/>{cur[0]>cur[4]?<span className="neg">3M-10Y INVERTED</span>:<span className="pos">3M-10Y POSITIVE</span>}</div>
+  <div style={{display:'flex',flex:1,minHeight:0,flexWrap:'wrap'}}>
+   <div style={{flex:'0 0 auto',overflow:'auto',borderRight:'1px solid #222'}}>
+    <table className="t"><thead><tr><th className="l">TENOR</th><th>YIELD</th><th>1D bp</th><th>1W bp</th><th>1M bp</th><th>1Y bp</th></tr></thead>
+     <tbody>{TENORS.map((t,k)=><tr key={t[0]}><td className="l amb">{t[0]}</td><td className="w b">{cur[k].toFixed(3)}</td><td>{bpc(bp(cur[k]-d1[k]))}</td><td>{bpc(bp(cur[k]-w1[k]))}</td><td>{bpc(bp(cur[k]-m1[k]))}</td><td>{bpc(bp(cur[k]-y1[k]))}</td></tr>)}</tbody></table>
+    <table className="t" style={{marginTop:6}}><thead><tr><th className="l">SPREAD</th><th>NOW bp</th><th>1D</th><th>1M</th><th>1Y</th></tr></thead>
+     <tbody>{names.map((n,i)=><tr key={n}><td className="l amb">{n}</td><td className={'b '+cls(S[i])}>{S[i]}</td><td>{bpc(S[i]-S1[i])}</td><td>{bpc(S[i]-SM[i])}</td><td>{bpc(S[i]-SY[i])}</td></tr>)}</tbody></table></div>
+   <div className="cvhost" style={{minWidth:260}}><Canvas draw={draw}/></div></div></div>;
+}
+function CORRView({tickers,tick,onPick}){
+ const [lb,setLb]=useState(252);const k=Math.floor(tick/10);const R=useMemo(()=>corrMatrix(tickers,lb),[tickers.join(','),lb,k]);
+ const pairs=[];tickers.forEach((a,i)=>tickers.forEach((b,j)=>{if(j>i&&isFinite(R.M[i][j]))pairs.push([a,b,R.M[i][j]]);}));pairs.sort((x,y)=>y[2]-x[2]);const avg=mean(pairs.map(p=>p[2]));
+ const bg=v=>!isFinite(v)?'#000':v>=.999?'#3a2600':v>=0?`rgba(0,255,0,${(.06+.5*v).toFixed(3)})`:`rgba(255,51,51,${(.06+.5*-v).toFixed(3)})`;
+ return <div><div className="sub"><span className="amb b">RETURN CORRELATION</span><span className="mut">daily log returns · {R.n} obs · {R.from} → {R.to}</span><span className="sp"/>{[[63,'3M'],[126,'6M'],[252,'1Y'],[504,'2Y'],[1260,'5Y']].map(([v,l])=><button key={l} className={'btn'+(v===lb?' on':'')} onClick={()=>setLb(v)}>{l}</button>)}</div>
+  <table className="t"><thead><tr><th className="l"></th>{tickers.map(t=><th key={t} className="c">{t.replace('=X','')}</th>)}<th>ANN VOL</th></tr></thead>
+   <tbody>{tickers.map((a,i)=><tr key={a}><td className="l amb click" style={{cursor:'pointer'}} onClick={()=>onPick(a)}>{a}</td>{tickers.map((b,j)=><td key={b} className="c w" style={{background:bg(R.M[i][j])}} title={`${a} / ${b}`}>{isFinite(R.M[i][j])?R.M[i][j].toFixed(2):'—'}</td>)}<td className="dim">{R.vols[i].toFixed(1)}%</td></tr>)}</tbody></table>
+  {pairs.length>0&&<div className="note">AVG PAIRWISE <span className="w">{avg.toFixed(2)}</span> · HIGHEST <span className="pos">{pairs[0][0]}/{pairs[0][1]} {pairs[0][2].toFixed(2)}</span> · LOWEST <span className="neg">{pairs[pairs.length-1][0]}/{pairs[pairs.length-1][1]} {pairs[pairs.length-1][2].toFixed(2)}</span></div>}</div>;
+}
+function portRisk(pos){
+ const mv=pos.map(p=>p.sh*quote(p.sym).last);const tot=mv.reduce((a,b)=>a+b,0);if(!pos.length||tot<=0)return null;const w=mv.map(v=>v/tot);const all=[...pos.map(p=>p.sym),'SPY'];
+ const maps=all.map(s=>new Map(getBars(s).map(b=>[b.t,b.c])));const ds=getBars('SPY').map(b=>b.t).filter(d=>maps.every(m=>m.has(d))).slice(-253);if(ds.length<30)return null;const pr=[],sr=[];
+ for(let i=1;i<ds.length;i++){let r=0;pos.forEach((_,k)=>{r+=w[k]*(maps[k].get(ds[i])/maps[k].get(ds[i-1])-1);});pr.push(r);const sm=maps[all.length-1];sr.push(sm.get(ds[i])/sm.get(ds[i-1])-1);}
+ const beta=pearson(pr,sr)*std(pr)/std(sr);const srt=[...pr].sort((a,b)=>a-b);return {vol:std(pr)*Math.sqrt(252)*100,beta,var95:-srt[Math.floor(.05*pr.length)]*tot,ret:pr.reduce((a,r)=>a*(1+r),1)*100-100};
+}
+function PORTView({port,tick,onPick,onDel}){
+ const rows=port.map(p=>{const q=quote(p.sym);const mv=p.sh*q.last,cb=p.sh*p.cost;return {...p,last:q.last,pct:q.pct,mv,cb,pnl:mv-cb,pnlp:cb?(mv/cb-1)*100:0,day:p.sh*q.chg};});
+ const T=rows.reduce((a,r)=>({mv:a.mv+r.mv,cb:a.cb+r.cb,day:a.day+r.day}),{mv:0,cb:0,day:0});const k=Math.floor(tick/10);const risk=useMemo(()=>portRisk(port),[JSON.stringify(port),k]);
+ return <div><div className="sub"><span className="amb b">PORTFOLIO</span><span className="mut">saved in this browser (localStorage)</span><span className="sp"/><span className="mut">PORT ADD &lt;T&gt; &lt;SH&gt; &lt;COST&gt; · PORT DEL &lt;T&gt; · PORT CLEAR</span></div>
+  {!rows.length?<Empty msg="No positions. Example: PORT ADD AAPL 25 190"/>:<table className="t"><thead><tr><th className="l">TICKER</th><th>SHARES</th><th>AVG COST</th><th>LAST</th><th>DAY %</th><th>DAY P&L</th><th>MKT VALUE</th><th>COST BASIS</th><th>UNRL P&L</th><th>P&L %</th><th className="l">WEIGHT</th><th></th></tr></thead>
+   <tbody>{rows.map(r=>{const wt=T.mv?r.mv/T.mv*100:0;return <tr key={r.sym} className="click" onClick={()=>onPick(r.sym)}><td className="l amb">{r.sym}</td><td>{r.sh.toLocaleString()}</td><td>{fx(r.cost)}</td><td className="w">{fx(r.last,dps(r.sym))}</td><td className={cls(r.pct)}>{fpct(r.pct)}</td><td className={cls(r.day)}>{fsg(r.day)}</td><td className="w">{fx(r.mv)}</td><td>{fx(r.cb)}</td><td className={cls(r.pnl)}>{fsg(r.pnl)}</td><td className={cls(r.pnlp)}>{fpct(r.pnlp)}</td>
+    <td className="l"><span style={{display:'inline-block',width:60,height:7,background:'#222',verticalAlign:'middle',marginRight:6}}><span style={{display:'block',width:wt*.6,height:7,background:C.amber}}/></span>{wt.toFixed(1)}%</td><td><button className="btn" onClick={e=>{e.stopPropagation();onDel(r.sym);}}>DEL</button></td></tr>;})}
+    <tr className="tot"><td className="l">TOTAL</td><td></td><td></td><td></td><td className={cls(T.day)}>{T.mv?fpct(T.day/(T.mv-T.day)*100):'—'}</td><td className={cls(T.day)}>{fsg(T.day)}</td><td>{fx(T.mv)}</td><td>{fx(T.cb)}</td><td className={cls(T.mv-T.cb)}>{fsg(T.mv-T.cb)}</td><td className={cls(T.mv-T.cb)}>{T.cb?fpct((T.mv/T.cb-1)*100):'—'}</td><td className="l">100%</td><td></td></tr></tbody></table>}
+  {risk&&<div className="note">RISK (1Y, constant weights) · VOL <span className="w">{risk.vol.toFixed(1)}%</span> · BETA vs SPY <span className="w">{risk.beta.toFixed(2)}</span> · 1D VaR 95% <span className="neg">${fx(risk.var95,0)}</span> · 1Y RETURN <span className={cls(risk.ret)}>{fpct(risk.ret)}</span></div>}</div>;
+}
+const WATCH=[['AMERICAS',['SPY','DIA','QQQ','IWM']],['EUROPE',['^STOXX50E','^FTSE']],['ASIA-PACIFIC',['^N225']],['RATES & FX',['^TNX','EURUSD=X','USDJPY=X']],['US EQUITIES',['AAPL','MSFT','NVDA','GOOGL','AMZN','META','TSLA','JPM','XOM']]];
+function Watchlist({active,onPick,tick}){
+ const groups=WATCH;
+ return <table className="t"><thead><tr><th className="l">SYMBOL</th><th>LAST</th><th>CHG</th><th>%CHG</th></tr></thead><tbody>
+  {groups.map(([g,syms])=><React.Fragment key={g}><tr className="grp"><td colSpan={4}>{g}</td></tr>
+   {syms.map(s=>{const q=quote(s);const dp=dps(s);const d=DIR[s];return <tr key={s} className={'click'+(s===active?' sel':'')} onClick={()=>onPick(s)} title={getMeta(s).name}>
+    <td className="l"><span className={s===active?'amb b':'w'}>{s}</span> <span className="mut" style={{fontSize:10}}>{String(getMeta(s).name||'').slice(0,18)}</span>{isSimSym(s)&&<span className="neg" style={{fontSize:10}}> SIM</span>}</td>
+    <td><span key={tick} className={'w '+(d>0?'flu':d<0?'fld':'')}>{fx(q.last,dp)}</span></td><td className={cls(q.chg)}>{fsg(q.chg,dp)}</td><td className={cls(q.pct)}>{fpct(q.pct)}</td></tr>;})}</React.Fragment>)}
+ </tbody></table>;
+}
+function NewsPane({sym,live,onOpen,mode,tick}){
+ const isLive=MODE==='LIVE';const key=mode==='MACRO'?'^GSPC,^DJI,^IXIC,^TNX':sym;const [rn,setRn]=useState(null);const bucket=Math.floor(tick/15);
+ useEffect(()=>{if(!isLive)return;let on=true;api('/api/news?s='+encodeURIComponent(key)).then(j=>{if(on)setRn({key,items:(j.items||[]).map(x=>({...x,sym:mode==='MACRO'?'MACRO':sym}))});}).catch(e=>{if(on)setRn({key,items:[],err:e.message});});return ()=>{on=false;};},[key,bucket,isLive]);
+ const base=useMemo(()=>isLive?[]:genNews(mode==='MACRO'?'SPY':sym).filter(x=>mode!=='MACRO'||x.sym==='MACRO'),[sym,mode,isLive]);
+ const items=useMemo(()=>isLive?(rn&&rn.key===key?rn.items:null):[...live.filter(x=>mode==='MACRO'?x.sym==='MACRO':x.sym===sym),...base].sort((a,b)=>b.ts-a.ts),[base,live,sym,mode,rn,key,isLive]);
+ if(isLive&&!items)return <Empty msg="Loading headlines from Yahoo Finance RSS…"/>;
+ if(isLive&&!items.length)return <Empty msg={rn&&rn.err?`Headlines unavailable: ${rn.err}`:`No recent headlines for ${key}.`}/>;
+ return <div><table className="t nw"><thead><tr><th className="l" style={{width:50}}>TIME</th><th className="l" style={{width:84}}>SOURCE</th><th className="l">HEADLINE <span className="mut">· {isLive?'Yahoo Finance RSS':'simulated'}</span></th></tr></thead>
+  <tbody>{items.map(it=><tr key={it.id} className="click" onClick={()=>onOpen(it)}><td className="l dimc">{nyTimeLabel(it.ts)}</td><td className="l src">{it.src}</td><td className="h">{it.head}</td></tr>)}</tbody></table></div>;
+}
+function BTPane({bt,setBt,mode,setMode,tick}){
+ const k=Math.floor(tick/4);const R=useMemo(()=>runBacktest(bt.sym,bt.strat),[bt.sym,bt.strat,k]);
+ const draw=useCallback((ctx,W,H,hv)=>{if(R)drawBT(ctx,W,H,hv,R,mode);},[R,mode]);
+ const head=<div className="sub"><span className="amb b">{bt.sym}</span>{STRATS.map(s=><button key={s} className={'btn'+(s===bt.strat?' on':'')} onClick={()=>setBt(b=>({...b,strat:s}))}>{s}</button>)}
+  <span className="mut">{{SMA:'50/200 cross',RSI:'14 · buy<30 sell>70',MACD:'12/26/9 cross'}[bt.strat]}</span><span className="sp"/>{R&&<span className="mut">{R.from} → {R.to}</span>}
+  <button className={'btn'+(mode==='EQ'?' on':'')} onClick={()=>setMode('EQ')}>RET</button><button className={'btn'+(mode==='DD'?' on':'')} onClick={()=>setMode('DD')}>DD</button></div>;
+ if(!R)return <div className="fill">{head}<Empty msg="Not enough history for this strategy."/></div>;
+ const rows=[['TOTAL RET','tot',fpct,1,'hi'],['CAGR','cagr',fpct,1,'hi'],['VOL','vol',x=>x.toFixed(2)+'%',0,'lo'],['SHARPE','sharpe',x=>x.toFixed(2),1,'hi'],['SORTINO','sortino',x=>x.toFixed(2),1,'hi'],['MAX DD','mdd',x=>x.toFixed(2)+'%',1,'hi'],['CALMAR','calmar',x=>x.toFixed(2),1,'hi'],['VAR 95% 1D','var95',x=>x.toFixed(2)+'%',0,'lo'],['WIN RATE','win',x=>x==null?'—':x.toFixed(1)+'%',0,'hi'],['TRADES','trades',x=>String(x),0,null],['$10K END','end',x=>'$'+fx(x,0),1,'hi']];
+ const sigC=s=>s==='BUY'||s==='LONG'?'pos':'neg';
+ return <div className="fill">{head}<div className="bt"><div className="btl"><table className="t"><thead><tr><th className="l">METRIC</th><th>STRAT</th><th>B&amp;H</th></tr></thead><tbody>
+  {rows.map(([l,k2,f,sg,dir])=>{const a=R.S[k2],b=R.B[k2];const aw=dir&&a!=null&&b!=null&&(dir==='hi'?a>b:a<b);const bw=dir&&a!=null&&b!=null&&(dir==='hi'?b>a:b<a);
+   return <tr key={l}><td className="l dimc">{l}</td><td className={(sg?cls(a):'w')+(aw?' b':'')}>{aw?'▸':''}{f(a)}</td><td className={(sg?cls(b):'w')+(bw?' b':'')}>{bw?'▸':''}{f(b)}</td></tr>;})}
+  <tr><td className="l dimc">SIGNAL</td><td className={'b '+sigC(R.S.signal)}>{R.S.signal}</td><td className="pos b">{R.B.signal}</td></tr>
+  <tr><td className="l dimc">STATE</td><td colSpan={2} className="amb">{R.ind}</td></tr></tbody></table>
+  <div className="note">Long/flat, next-bar execution,<br/>5bp per side, rf = 0.</div></div>
+  <div className="btr"><div className="cvhost"><Canvas draw={draw}/></div></div></div></div>;
+}
+const HELP=[['<TICKER>','Set active ticker (chart, news, backtest). e.g. NVDA, EURUSD, TNX'],['GP <T> [TF]','Price/volume chart. TF: 1D 5D 1M 3M 6M YTD 1Y 2Y 5Y'],['DES <T>','Description, valuation and trading metrics'],['FA <T>','Financial statements: INCOME / BALANCE / CASHFLOW with YoY'],['OMON <T>','Option chain around ATM (calls | strike | puts)'],['RV <T1> <T2> …','Relative value: multiples, margins, returns'],['YCRV','U.S. Treasury curve, tenor changes and spreads'],['CORR <T1> <T2> …','Return correlation matrix (default cross-asset set)'],['BT <T> <SMA|RSI|MACD>','Client-side backtest vs buy & hold'],['PORT','Show portfolio'],['PORT ADD <T> <SH> <COST>','Add/average into a position (cost defaults to last)'],['PORT DEL <T> · PORT CLEAR','Remove one / all positions'],['CSV [T] · CSV CLEAR <T>','Import Date,Open,High,Low,Close,Volume for a ticker / revert'],['LIVE [ON|OFF]','Toggle simulated live ticks'],['NEWS [T]','Focus news pane for a ticker'],['<T> <FN>','Function-last order also works, e.g. AAPL DES']];
+const HINTS=[['NVDA','set active ticker'],['GP MSFT 2Y','price chart + timeframe'],['DES AAPL','description'],['FA NVDA','financial statements'],['OMON SPY','option monitor'],['RV MSFT AAPL GOOGL','relative value'],['YCRV','treasury curve'],['BT SPY SMA','backtest SMA | RSI | MACD'],['CORR','correlation matrix'],['PORT','portfolio'],['PORT ADD AAPL 10 190','add position'],['PORT DEL AAPL','remove position'],['CSV AAPL','import CSV prices'],['LIVE OFF','pause live ticks'],['HELP','commands & shortcuts']];
+const FNS=new Set(['GP','DES','FA','OMON','RV','YCRV','CORR','BT','PORT','HELP','CSV','LIVE','NEWS','MKTS']);
+const isSym=x=>/^\^?[A-Z][A-Z0-9.\-]{0,9}(=X)?$/.test(x)&&!FNS.has(x)&&!TFS.includes(x)&&!STRATS.includes(x);
+const PKEY='nokey-terminal.portfolio',HKEY='nokey-terminal.history';
+const DEFAULT_PORT=[{sym:'AAPL',sh:50,cost:182.5},{sym:'MSFT',sh:20,cost:352},{sym:'NVDA',sh:60,cost:95.2},{sym:'SPY',sh:25,cost:480},{sym:'JPM',sh:30,cost:198}];
+const DEFAULT_CORR=['SPY','QQQ','IWM','^TNX','EURUSD=X','AAPL','MSFT','NVDA','JPM','XOM'];
+function lsGet(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+
+function Clocks(){
+ const [now,setNow]=useState(new Date());useEffect(()=>{const id=setInterval(()=>setNow(new Date()),1000);return ()=>clearInterval(id);},[]);
+ const s=sessionInfo(now);return <div className="clocks"><span className={'mkt '+(s.open?'pos':'neg')}>{s.open?'NYSE OPEN':'NYSE CLOSED'}</span>{TZS.map(([k])=><span key={k} className="clk"><b>{k}</b>{CLKFMT[k].format(now)}</span>)}<span className="clk"><b>UTC</b>{now.toISOString().replace('T',' ').slice(0,19)}</span></div>;
+}
+function Pane({n,title,ctx,right,act,onFocus,children}){
+ return <div className={'pane'+(act?' act':'')} onMouseDown={onFocus}><div className="ph"><span className="pn">{n}</span><span className="pt">{title}</span>{ctx&&<span className="pctx">{ctx}</span>}<span className="sp"/>{right}</div><div className="pb">{children}</div></div>;
+}
+
+/* ================= APP ================= */
+function App(){
+ const [active,setActive]=useState('AAPL');const [view,setView]=useState({fn:'GP',tf:'1Y',tickers:[]});const [bt,setBt]=useState({sym:'AAPL',strat:'SMA'});
+ const [btMode,setBtMode]=useState('EQ');const [live,setLive]=useState(true);const [tick,setTick]=useState(0);const [status,setStatus]=useState(null);const [modal,setModal]=useState(null);
+ const [pane,setPane]=useState(2);const [port,setPort]=useState(()=>{const p=lsGet(PKEY,null);return Array.isArray(p)?p:DEFAULT_PORT;});const [csvInfo,setCsvInfo]=useState('');
+ const [liveNews,setLiveNews]=useState([]);const [newsMode,setNewsMode]=useState('SYM');const [gpOpt,setGpOpt]=useState({sma50:true,sma200:true});
+ const [hist,setHist]=useState(()=>lsGet(HKEY,[]));const [cmd,setCmd]=useState('');const [hIdx,setHIdx]=useState(-1);const [focus,setFocus]=useState(false);const [showH,setShowH]=useState(false);
+ const inputRef=useRef(null),fileRef=useRef(null),csvTarget=useRef(null);const S=useRef({});S.current={active,view,bt,modal};
+
+ useEffect(()=>{if(!live)return;
+  if(MODE==='LIVE'){let busy=false;const f=()=>{if(busy)return;busy=true;pollQuotes().then(()=>setTick(t=>t+1)).catch(e=>setStatus({msg:'QUOTE REFRESH FAILED: '+e.message,err:true,id:Date.now()})).finally(()=>{busy=false;});};f();const id=setInterval(f,20000);return ()=>clearInterval(id);}
+  const id=setInterval(()=>{liveStep();setTick(t=>t+1);},1500);return ()=>clearInterval(id);},[live]);
+ useEffect(()=>{if(REAL.bootWarn)setStatus({msg:REAL.bootWarn,err:true,id:Date.now()});},[]);
+ useEffect(()=>{if(!live||MODE==='LIVE')return;const id=setInterval(()=>{setLiveNews(l=>[makeFlash(S.current.active),...l].slice(0,40));},40000);return ()=>clearInterval(id);},[live]);
+ useEffect(()=>{lsSet(PKEY,port);},[port]);
+ useEffect(()=>{if(!status)return;const id=setTimeout(()=>setStatus(null),status.err?9000:4500);return ()=>clearTimeout(id);},[status]);
+ const note=m=>setStatus({msg:m,err:false,id:Date.now()}),err=m=>setStatus({msg:m,err:true,id:Date.now()});
+ const selectSym=s=>{getBars(s);setActive(s);setBt(b=>({...b,sym:s}));};
+
+ async function run(raw){
+  let s=(raw||'').trim().toUpperCase().replace(/\s+/g,' ');if(!s)return;
+  setHist(h=>{const nh=[...h.filter(x=>x!==s),s].slice(-60);lsSet(HKEY,nh);return nh;});
+  let t=s.split(' ');if(t.length>1)t=t.filter(x=>!['<GO>','GO','US','EQUITY','INDEX','CURNCY'].includes(x));t=t.map(x=>ALIAS[x]||x);
+  if(t.length>=2&&!FNS.has(t[0])&&FNS.has(t[t.length-1]))t=[t[t.length-1],...t.slice(0,-1)];
+  const f=t[0],a=t.slice(1);const syms=a.filter(isSym);const sym0=syms[0]||S.current.active;const cur=S.current;
+  const warnSyn=x=>{if(MODE!=='LIVE'&&getMeta(x).synthetic)note(`${x}: no reference data · synthetic series generated`);};
+  const need=async(list)=>{if(MODE!=='LIVE')return true;const pend=list.filter(x=>!CSV_SYMS.has(x)&&!(BARS[x]&&!REAL.miss.has(x)));if(!pend.length)return true;note('LOADING '+pend.join(' ')+' …');const bad=await ensureAll(pend);if(bad.length){err(`NO DATA FOR ${bad.join(', ')} from Yahoo Finance · check the symbol (e.g. BRK-B, ^GSPC, EURUSD=X)`);return false;}setStatus(null);return true;};
+  const needSome=async(list)=>{if(MODE!=='LIVE')return list;const bad=await ensureAll(list);if(bad.length)err('NO DATA FOR '+bad.join(', '));return list.filter(x=>!bad.includes(x));};
+  switch(f){
+   case 'HELP':case '?':setModal({type:'help'});return;
+   case 'GP':case 'MKTS':{if(!(await need([sym0])))return;const tf=a.find(x=>TFS.includes(x))||cur.view.tf||'1Y';selectSym(sym0);setView(v=>({...v,fn:'GP',tf}));setPane(f==='MKTS'?1:2);warnSyn(sym0);return;}
+   case 'DES':case 'FA':case 'OMON':{if(!(await need([sym0])))return;selectSym(sym0);setView(v=>({...v,fn:f}));setPane(2);warnSyn(sym0);return;}
+   case 'RV':{let list=syms.length>=2?uniq(syms):peers(sym0);list=await needSome(list.slice(0,12));if(!list.length)return;if(MODE==='LIVE'){note('LOADING SEC FINANCIALS…');await Promise.all(list.filter(x=>getMeta(x).type==='EQUITY').map(ensureFin));setStatus(null);}setView(v=>({...v,fn:'RV',tickers:list.slice(0,12)}));setPane(2);if(syms.length<2)note('RV: using peer set for '+sym0);return;}
+   case 'CORR':{let list=syms.length>=2?uniq(syms):uniq([cur.active,...DEFAULT_CORR]);if(list.length>14){list=list.slice(0,14);note('CORR: capped at 14 tickers');}list=await needSome(list);if(list.length<2){err('CORR needs at least 2 tickers with data');return;}setView(v=>({...v,fn:'CORR',tickers:list}));setPane(2);return;}
+   case 'YCRV':setView(v=>({...v,fn:'YCRV'}));setPane(2);return;
+   case 'BT':{const st=a.find(x=>STRATS.includes(x))||cur.bt.strat;const sy=syms[0]||cur.bt.sym||cur.active;if(!(await need([sy])))return;getBars(sy);setBt({sym:sy,strat:st});setPane(4);note(`BT ${sy} ${st}`);return;}
+   case 'PORT':{const sub=a[0];
+    if(sub==='ADD'){const sy=a[1]&&(ALIAS[a[1]]||a[1]);const sh=parseFloat(a[2]);let cost=parseFloat(a[3]);if(!sy||!isSym(sy)||!(sh>0)){err('USAGE: PORT ADD <TICKER> <SHARES> <COST>');return;}if(!(await need([sy])))return;if(!(cost>0))cost=quote(sy).last;
+     setPort(p=>{const ex=p.find(x=>x.sym===sy);if(ex){const tot=ex.sh+sh;return p.map(x=>x.sym===sy?{sym:sy,sh:tot,cost:(ex.sh*ex.cost+sh*cost)/tot}:x);}return [...p,{sym:sy,sh,cost}];});note(`ADDED ${sh} ${sy} @ ${fx(cost)}`);}
+    else if(sub==='DEL'||sub==='REMOVE'){const sy=a[1]&&(ALIAS[a[1]]||a[1]);if(!sy){err('USAGE: PORT DEL <TICKER>');return;}setPort(p=>{if(!p.some(x=>x.sym===sy)){err(`${sy} NOT IN PORTFOLIO`);return p;}note(`REMOVED ${sy}`);return p.filter(x=>x.sym!==sy);});}
+    else if(sub==='CLEAR'){setPort([]);note('PORTFOLIO CLEARED');}
+    else if(sub){err('PORT subcommands: ADD, DEL, CLEAR');return;}
+    setView(v=>({...v,fn:'PORT'}));setPane(2);return;}
+   case 'CSV':{if(a[0]==='CLEAR'){const sy=(a[1]&&(ALIAS[a[1]]||a[1]))||cur.active;if(CSV_SYMS.has(sy)){CSV_SYMS.delete(sy);delete BARS[sy];getBars(sy);setCsvInfo('');note(`${sy} reverted to synthetic data`);setTick(x=>x+1);}else err(`${sy} has no CSV loaded`);return;}
+    csvTarget.current=syms[0]||cur.active;if(fileRef.current){fileRef.current.value='';fileRef.current.click();}return;}
+   case 'LIVE':{const v=a[0]==='OFF'?false:a[0]==='ON'?true:null;setLive(l=>v==null?!l:v);return;}
+   case 'NEWS':{if(!(await need([sym0])))return;selectSym(sym0);setNewsMode('SYM');setPane(3);return;}
+   default:
+    if(t.length===1&&isSym(f)){if(!(await need([f])))return;selectSym(f);setView(v=>({...v,fn:v.fn==='GP'||v.fn==='DES'||v.fn==='FA'||v.fn==='OMON'?v.fn:'GP'}));setPane(2);warnSyn(f);}
+    else err(`UNKNOWN COMMAND "${s}" · type HELP`);
+  }
+ }
+ const runRef=useRef(run);runRef.current=run;
+
+ useEffect(()=>{const h=e=>{const ae=document.activeElement;const inInput=ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT');
+  if(e.key==='Escape'){if(S.current.modal){setModal(null);}inputRef.current&&inputRef.current.focus();return;}
+  if(e.key==='/'&&!inInput){e.preventDefault();inputRef.current&&inputRef.current.focus();return;}
+  const fk={F1:'HELP',F2:'MKTS',F3:'FA',F4:'OMON',F5:'YCRV'}[e.key];if(fk){e.preventDefault();runRef.current(fk);}};
+  window.addEventListener('keydown',h);return ()=>window.removeEventListener('keydown',h);},[]);
+ useEffect(()=>{inputRef.current&&inputRef.current.focus();},[]);
+
+ const onKey=e=>{
+  if(e.key==='Enter'){e.preventDefault();run(cmd);setCmd('');setHIdx(-1);setShowH(false);}
+  else if(e.key==='ArrowUp'){e.preventDefault();if(!hist.length)return;const ni=hIdx<0?hist.length-1:Math.max(0,hIdx-1);setHIdx(ni);setCmd(hist[ni]);}
+  else if(e.key==='ArrowDown'){e.preventDefault();if(hIdx<0)return;const ni=hIdx+1;if(ni>=hist.length){setHIdx(-1);setCmd('');}else{setHIdx(ni);setCmd(hist[ni]);}}
+  else if(e.key==='Tab'){e.preventDefault();if(matches.length)setCmd(matches[0][0]+' ');}
+  else if(e.key==='Escape'){setCmd('');setHIdx(-1);}
+ };
+ const q0=cmd.trim().toUpperCase();const matches=q0?HINTS.filter(h=>h[0].startsWith(q0.split(' ')[0])&&h[0]!==q0):HINTS;
+ const onFile=e=>{const file=e.target.files&&e.target.files[0];if(!file)return;const sym=csvTarget.current||S.current.active;const rd=new FileReader();
+  rd.onload=()=>{try{const bars=parseCSV(String(rd.result));BARS[sym]=bars;ANCHOR[sym]=bars[bars.length-1].c;CSV_SYMS.add(sym);delete DIR[sym];
+   setCsvInfo(`CSV ${sym}: ${bars.length} bars ${bars[0].t}→${bars[bars.length-1].t}`);selectSym(sym);setView(v=>({...v,fn:'GP',tf:'1Y'}));setTick(x=>x+1);note(`Loaded ${file.name} into ${sym}`);}catch(x){err('CSV ERROR: '+x.message);}};
+  rd.onerror=()=>err('CSV ERROR: could not read file');rd.readAsText(file);};
+
+ const pick=s=>{ensure(s).then(()=>{selectSym(s);setView(v=>({...v,fn:['GP','DES','FA','OMON'].includes(v.fn)?v.fn:'GP'}));}).catch(e=>err(`${s}: ${e.message}`));};
+ let vp,vctx;
+ switch(view.fn){
+  case 'DES':vp=<DESView sym={active} tick={tick}/>;vctx=`DES ${active}`;break;
+  case 'FA':vp=<FAView key={active} sym={active}/>;vctx=`FA ${active}`;break;
+  case 'OMON':vp=<OMONView key={active} sym={active} tick={tick}/>;vctx=`OMON ${active}`;break;
+  case 'RV':vp=<RVView tickers={view.tickers} tick={tick} onPick={pick}/>;vctx='RV';break;
+  case 'YCRV':vp=<YCRVView tick={tick}/>;vctx='YCRV';break;
+  case 'CORR':vp=<CORRView tickers={view.tickers} tick={tick} onPick={pick}/>;vctx='CORR';break;
+  case 'PORT':vp=<PORTView port={port} tick={tick} onPick={pick} onDel={s=>run('PORT DEL '+s)}/>;vctx='PORT';break;
+  default:vp=<GPView sym={active} tf={view.tf} onTf={tf=>setView(v=>({...v,tf}))} tick={tick} opt={gpOpt} setOpt={setGpOpt}/>;vctx=`GP ${active} ${view.tf}`;
+ }
+ const fnBtns=['GP','DES','FA','OMON','RV','YCRV','CORR','PORT'];
+ return <div className="app">
+  <div className="top"><span className="badge">TERMINAL</span>
+   <div className={'cmdwrap'+(focus?' f':'')}><span className="prompt">TICKER OR CMD &gt;</span>
+    <input ref={inputRef} className="cmd" value={cmd} spellCheck={false} autoComplete="off" onChange={e=>{setCmd(e.target.value);setHIdx(-1);setShowH(true);}} onKeyDown={onKey} onFocus={()=>setFocus(true)} onBlur={()=>setFocus(false)} placeholder="NVDA · GP MSFT 2Y · DES AAPL · FA NVDA · OMON SPY · RV MSFT AAPL GOOGL · YCRV · BT SPY SMA · CORR · PORT · HELP"/>
+    {focus&&showH&&q0&&matches.length>0&&<div className="hints">{matches.slice(0,15).map(h=><div key={h[0]} className="hint" onMouseDown={e=>{e.preventDefault();run(h[0]);setCmd('');setShowH(false);}}><b>{h[0]}</b><span>{h[1]}</span></div>)}</div>}
+   </div><Clocks/></div>
+  <div className="grid">
+   <Pane n={1} title="WORLD MARKETS" act={pane===1} onFocus={()=>setPane(1)} right={<span className={live?'lb':'mut'}>{live?(MODE==='LIVE'?'● REAL · 20s':'● SIM LIVE'):'❚❚ PAUSED'}</span>}><Watchlist active={active} onPick={pick} tick={tick}/></Pane>
+   <Pane n={2} title="WORKSPACE VIEWPORT" ctx={vctx} act={pane===2} onFocus={()=>setPane(2)} right={<span style={{display:'flex',gap:3}}>{fnBtns.map(f=><button key={f} className={'btn'+(view.fn===f?' on':'')} onClick={()=>run(f==='RV'||f==='CORR'||f==='YCRV'||f==='PORT'?f:f+' '+active)}>{f}</button>)}</span>}>{vp}</Pane>
+   <Pane n={3} title="NEWS" ctx={newsMode==='MACRO'?'MACRO':active} act={pane===3} onFocus={()=>setPane(3)} right={<span style={{display:'flex',gap:3}}><button className={'btn'+(newsMode==='SYM'?' on':'')} onClick={()=>setNewsMode('SYM')}>{active.length>9?'TICKER':active}</button><button className={'btn'+(newsMode==='MACRO'?' on':'')} onClick={()=>setNewsMode('MACRO')}>MACRO</button></span>}>
+    <NewsPane sym={active} live={liveNews} mode={newsMode} tick={tick} onOpen={it=>setModal({type:'news',it})}/></Pane>
+   <Pane n={4} title="BACKTEST & RISK" act={pane===4} onFocus={()=>setPane(4)}><BTPane bt={bt} setBt={setBt} mode={btMode} setMode={setBtMode} tick={tick}/></Pane>
+  </div>
+  <div className="bottom">{MODE==='LIVE'?<span className="lb"><span className="dot"/>NO-KEY LOCAL ENGINE · REAL DATA</span>:<span className="amb"><span className="dot" style={{background:C.amber,boxShadow:'0 0 6px '+C.amber}}/>NO-KEY LOCAL ENGINE · SIMULATED</span>}
+   {MODE==='LIVE'?<span className="mut">YAHOO · TREASURY · SEC · CBOE{REAL.lastPoll?' · QUOTES '+REAL.lastPoll.toLocaleTimeString('en-GB',{hour12:false}):''}</span>:<span className="mut">{REAL.bootErr?'real data failed: '+REAL.bootErr:'run python3 terminal_server.py for real data'}</span>}
+   <button className="btn" onClick={()=>setLive(l=>!l)}>{live?(MODE==='LIVE'?'❚❚ PAUSE QUOTES':'❚❚ PAUSE TICKS'):(MODE==='LIVE'?'▶ RESUME QUOTES':'▶ RESUME TICKS')}</button>
+   <button className="btn" onClick={()=>run('CSV '+active)}>IMPORT CSV → {active}</button>
+   {csvInfo&&<span className="amb">{csvInfo}</span>}
+   {status&&<span className={'msg '+(status.err?'neg':'dim')}>{status.err?'⚠ ':'› '}{status.msg}</span>}
+   <span className="shorts">{[['F1','HELP','HELP'],['F2','MKTS','MKTS'],['F3','FA','FA'],['F4','OMON','OMON'],['F5','YCRV','YCRV']].map(([k,l,c])=><button key={k} className="sk" onClick={()=>run(c)}>{k}<span>{l}</span></button>)}<button className="sk" onClick={()=>inputRef.current&&inputRef.current.focus()}>ESC<span>CMD</span></button></span></div>
+  {modal&&<div className="modalbg" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null);}}><div className="modal">
+   <div className="mh"><span className="pt">{modal.type==='help'?'HELP · COMMANDS & SHORTCUTS':modal.it.src}</span><span className="sp"/><button className="btn" onClick={()=>setModal(null)}>ESC ✕</button></div>
+   <div className="mb">{modal.type==='help'?<>
+     <table className="t"><tbody>{HELP.map(([c,d])=><tr key={c}><td className="l amb">{c}</td><td className="l dim" style={{whiteSpace:'normal'}}>{d}</td></tr>)}</tbody></table>
+     <h3>KEYBOARD</h3><p>ESC or / focus the command line · ↑/↓ command history · TAB complete hint · ENTER run · F1 help · F2 markets · F3 FA · F4 OMON · F5 YCRV. Rows, buttons and headlines are clickable.</p>
+     <h3>DATA</h3><p>{MODE==='LIVE'?'REAL DATA MODE: prices, history and intraday bars come from Yahoo Finance chart data (may be delayed); headlines from Yahoo Finance RSS; the Treasury curve from home.treasury.gov (end of day); financial statements from SEC EDGAR 10-K XBRL; option chains from Cboe delayed quotes. All fetched through terminal_server.py with no keys or accounts. Backtests use split-adjusted price return (dividends excluded).':''}</p><p>{MODE==='LIVE'?'':'SIMULATED MODE: '}Every price, statement, option chain, curve and headline is generated in the browser by a seeded engine, so the same ticker gives the same history on the same day, with small simulated live ticks on top. Use CSV &lt;TICKER&gt; to load real Date,Open,High,Low,Close,Volume history from a local file; it replaces the series for that ticker until CSV CLEAR.</p></>
+    :<><div className="mut">{nyTimeLabel(modal.it.ts)} NY · {modal.it.src} · {modal.it.sym}</div><h3 style={{color:'#fff',fontSize:14}}>{modal.it.head}</h3>{(modal.it.body&&modal.it.body.length?modal.it.body:['No summary in the feed.']).map((p,i)=><p key={i}>{p}</p>)}
+     {modal.it.link&&<p><a className="btn" style={{textDecoration:'none',display:'inline-block'}} href={modal.it.link} target="_blank" rel="noopener noreferrer">OPEN FULL ARTICLE ↗</a></p>}
+     {modal.it.sym!=='MACRO'&&<p><button className="btn" onClick={()=>{run('GP '+modal.it.sym);setModal(null);}}>GP {modal.it.sym}</button> <button className="btn" onClick={()=>{run('DES '+modal.it.sym);setModal(null);}}>DES {modal.it.sym}</button> <button className="btn" onClick={()=>{run('BT '+modal.it.sym);setModal(null);}}>BT {modal.it.sym}</button></p>}
+     <div className="disc">{modal.it.link?'Headline and summary from the Yahoo Finance RSS feed; the full story is on the publisher\'s site.':DISCLAIMER}</div></>}</div></div></div>}
+  <input type="file" ref={fileRef} accept=".csv,text/csv" style={{display:'none'}} onChange={onFile}/>
+ </div>;
+}
+(async function boot(){
+ const el=document.getElementById('boot');const say=t=>{if(el)el.textContent=t;};say('CONNECTING TO LOCAL DATA SERVER…');
+ try{await api('/api/health',2000);MODE='LIVE';}catch(e){MODE='SIM';}
+ if(MODE==='LIVE'){
+  const saved=lsGet(PKEY,null);const ps=(Array.isArray(saved)?saved:DEFAULT_PORT).map(p=>p.sym);
+  const want=uniq(['SPY','AAPL',...WATCH.flatMap(g=>g[1]),...ps]);const cp=loadCurve();
+  const bad=await ensureAll(want,(d,n,s)=>say(`LOADING REAL MARKET DATA ${d}/${n} · ${s}`));say('LOADING TREASURY CURVE…');await cp;
+  if(bad.includes('SPY')&&bad.includes('AAPL')){REAL.bootErr=`Yahoo Finance unreachable (${bad.length}/${want.length} symbols failed)`;MODE='SIM';for(const k in BARS)delete BARS[k];for(const k in META_CACHE)delete META_CACHE[k];REAL.miss.clear();}
+  else if(bad.length)REAL.bootWarn=`NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`;
+ }
+ ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+})();
+</script>
+</body>
+</html>
