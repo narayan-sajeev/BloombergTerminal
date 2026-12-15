@@ -139,7 +139,27 @@ class Cache:
     def _path(self, key):
         return self.root / (hashlib.sha1(repr(key).encode()).hexdigest() + ".json") if self.root else None
 
-    def get(self, key, ttl, loader, disk=True):
+    def peek(self, key, max_age):
+        """(value, age in seconds) from memory or disk without loading, or (None, None)."""
+        with self.lock:
+            hit = self.mem.get(key)
+        if hit:
+            age = time.time() - hit[0]
+            return (hit[1], age) if age < max_age else (None, None)
+        p = self._path(key)
+        if p and p.exists():
+            try:
+                snap = json.loads(p.read_text())
+                age = time.time() - snap["t"]
+                if age < max_age:
+                    with self.lock:
+                        self.mem.setdefault(key, (snap["t"], snap["v"]))
+                    return snap["v"], age
+            except (OSError, ValueError, KeyError):
+                pass
+        return None, None
+
+    def get(self, key, ttl, loader, disk=True, quiet=False):
         with self.lock:
             hit = self.mem.get(key)
         if hit and time.time() - hit[0] < ttl:
@@ -160,7 +180,8 @@ class Cache:
             if p and p.exists():
                 try:
                     snap = json.loads(p.read_text())
-                    log(f"serving stale copy for {key[0]}: {e}")
+                    if not quiet:
+                        log(f"serving stale copy for {key[0]}: {e}")
                     v = snap["v"]
                     if isinstance(v, dict):
                         v = {**v, "stale": True, "staleAsOf": snap["t"]}
@@ -1598,6 +1619,177 @@ def parse_qx(j):
     return out
 
 
+# --------------------------------------------------------------------------- earnings dates
+def _earn_timing(acc):
+    """EDGAR acceptance time -> 'AMC' (after the close), 'BMO' (before the open) or 'DMH' (during market hours).
+    The submissions feed writes Eastern time with a 'Z' suffix, so the clock digits are read as Eastern."""
+    try:
+        h, m = int(acc[11:13]), int(acc[14:16])
+    except (TypeError, ValueError):
+        return None
+    mins = h * 60 + m
+    return "AMC" if mins >= 16 * 60 else "BMO" if mins < 9 * 60 + 30 else "DMH"
+
+
+def earnings_dates(sub):
+    """Earnings release dates from SEC 8-K filings that report Item 2.02 (Results of Operations)."""
+    r = (sub.get("filings") or {}).get("recent") or {}
+    out, seen = [], set()
+    for form, fdate, items, acc in zip(r.get("form", []), r.get("filingDate", []), r.get("items", []), r.get("acceptanceDateTime", [])):
+        if form != "8-K" or "2.02" not in (items or "").replace(" ", "").split(","):
+            continue
+        # acceptance date, not filing date: filings accepted after 5:30 pm carry the next day's filing date
+        d = (acc or "")[:10] or fdate
+        if d in seen:
+            continue
+        seen.add(d)
+        out.append({"date": d, "time": _earn_timing(acc)})
+    out.sort(key=lambda x: x["date"])
+    return out
+
+
+def attach_eps(events, hist):
+    """Match Yahoo's EPS history (keyed by fiscal quarter end) to the first release within 100 days after it."""
+    for h in hist or []:
+        q = h.get("date")
+        if not q:
+            continue
+        lim = (dt.date.fromisoformat(q) + dt.timedelta(days=100)).isoformat()
+        for e in events:
+            if q < e["date"] <= lim and "eps" not in e:
+                e.update(quarter=q, eps=h.get("actual"), est=h.get("est"), surprise=h.get("surprise"))
+                break
+    return events
+
+
+def earnings(sym):
+    def load():
+        events, src = [], []
+        cik = sec_cik(sym)
+        if cik:
+            events = earnings_dates(sec_submissions(cik))
+            src.append("SEC EDGAR 8-K Item 2.02 filings")
+        est = None
+        try:
+            est = (profile(sym) or {}).get("estimates")
+        except (Upstream, NotFound) as e:
+            log(f"earnings {sym}: no Yahoo EPS history ({e})")
+        if est:
+            attach_eps(events, est.get("history"))
+            src.append("Yahoo Finance EPS history")
+        nxt = (est or {}).get("next") or {}
+        return {"sym": sym, "events": events, "next": (nxt.get("earnings") or [None])[0], "source": " + ".join(src)}
+    return CACHE.get(("earn", sym), 6 * 3600, load)
+
+
+# --------------------------------------------------------------------------- S&P 500 screener
+# Prices and multiples come from Yahoo's batch quote (50 symbols a call, refreshed every 15 minutes).
+# Growth, margins and analyst targets need one quoteSummary call per company, so a background job
+# fills them in a few at a time and keeps each for a day on disk.
+SCREEN_Q = {"regularMarketPrice": "px", "regularMarketChangePercent": "chg", "marketCap": "mcap", "trailingPE": "pe",
+            "forwardPE": "fpe", "priceToBook": "pb", "trailingAnnualDividendYield": "yld", "fiftyTwoWeekChangePercent": "y1"}
+FD_KEYS = {"targetMeanPrice": "tgt", "recommendationMean": "rating", "numberOfAnalystOpinions": "nAn", "revenueGrowth": "revG",
+           "earningsGrowth": "epsG", "grossMargins": "gm", "operatingMargins": "om", "profitMargins": "nm",
+           "returnOnEquity": "roe", "debtToEquity": "de"}
+FD_TTL, FD_KEEP = 86400, 14 * 86400
+_SCR = {"lock": threading.Lock(), "running": False, "note": None, "started": None}
+
+
+def screen_quotes(syms):
+    out = {}
+    for i in range(0, len(syms), 50):
+        chunk = syms[i:i + 50]
+
+        def load(chunk=chunk):
+            url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(chunk), safe=",")
+            res = {}
+            for q in (yahoo_auth_json(url).get("quoteResponse") or {}).get("result") or []:
+                if q.get("symbol"):
+                    o = {v: _f(q.get(k)) for k, v in SCREEN_Q.items()}
+                    if o["y1"] is not None:
+                        o["y1"] /= 100  # Yahoo gives this one in percent
+                    res[q["symbol"]] = o
+            return res
+        try:
+            out.update(CACHE.get(("scrq", ",".join(chunk)), 900, load, quiet=True))
+        except (Upstream, NotFound) as e:
+            log(f"screener quotes {chunk[0]}..: {e}")
+    return out
+
+
+def fd_one(sym):
+    def load():
+        url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(sym, safe='')}?modules=financialData"
+        res = (((yahoo_auth_json(url).get("quoteSummary") or {}).get("result")) or [None])[0]
+        if not res:
+            raise NotFound(f"Yahoo has no financial data for {sym}")
+        fd = (unraw(res) or {}).get("financialData") or {}
+        return {v: _f(fd.get(k)) for k, v in FD_KEYS.items()}
+    return CACHE.get(("fd", sym), FD_TTL, load, quiet=True)
+
+
+def _screen_job(syms):
+    """Fetch financialData for syms, three at a time; stop if Yahoo keeps refusing."""
+    import queue
+    q, fails, stop = queue.Queue(), [0], threading.Event()
+    for s in syms:
+        q.put(s)
+
+    def work():
+        while not stop.is_set():
+            try:
+                s = q.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                fd_one(s)
+                fails[0] = 0
+            except NotFound:
+                pass
+            except Upstream as e:
+                fails[0] += 1
+                if "429" in str(e):
+                    time.sleep(20)
+                if fails[0] >= 8:
+                    _SCR["note"] = f"Yahoo stopped answering ({e}); the rest will load next time you open the screener"
+                    stop.set()
+            except Exception as e:  # noqa: BLE001 - one bad symbol must not end the job
+                log(f"screener {s}: {e}")
+    t0 = time.time()
+    ws = [threading.Thread(target=work, daemon=True) for _ in range(3)]
+    for w in ws:
+        w.start()
+    for w in ws:
+        w.join()
+    log(f"screener: fundamentals for {len(syms)} companies in {time.time() - t0:.0f}s" + (" (stopped early)" if stop.is_set() else ""))
+    with _SCR["lock"]:
+        _SCR["running"] = False
+
+
+def screen():
+    u = universe()
+    hold = u.get("holdings") or []
+    syms = [h["sym"] for h in hold]
+    qs = screen_quotes(syms)
+    rows, todo, have = [], [], 0
+    for h in hold:
+        s = h["sym"]
+        f, age = CACHE.peek(("fd", s), FD_KEEP)
+        if f is not None:
+            have += 1
+        if f is None or age > FD_TTL:
+            todo.append(s)
+        rows.append({"sym": s, "name": h.get("name"), "sector": h.get("sector"), "w": h.get("weight"),
+                     **(qs.get(s) or {}), **(f or {})})
+    with _SCR["lock"]:
+        if todo and not _SCR["running"]:
+            _SCR.update(running=True, note=None, started=time.time())
+            threading.Thread(target=_screen_job, args=(todo,), daemon=True).start()
+        running, note = _SCR["running"], _SCR["note"]
+    return {"rows": rows, "done": have, "total": len(syms), "running": running, "note": note,
+            "asOf": u.get("asOf"), "source": "Yahoo Finance quotes and financialData; S&P 500 members from " + (u.get("source") or "index provider")}
+
+
 # ETF Database (VettaFi) publishes each ETF's own assets (shares outstanding x price) for the 100
 # largest funds. Yahoo's figure for Vanguard ETFs is the whole fund including its mutual-fund
 # share classes, so this table is used to correct it when the page can be fetched.
@@ -1747,6 +1939,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/qx": lambda: qx(need(sym_list("syms", 150), "missing syms")),
                 "/api/etfaum": lambda: etf_assets_table(),
                 "/api/long": lambda: weekly_many(need(sym_list("syms", 80), "missing syms")),
+                "/api/earnings": lambda: earnings(sym()),
+                "/api/screen": screen,
             }
             if path not in routes:
                 return self.send(404, {"error": "unknown endpoint"})
@@ -1769,7 +1963,19 @@ def warm_caches():
             log(f"warm-up: {name} unavailable ({e})")
 
 
+def clear_screen():
+    """Clear the terminal window (and its scrollback) so each run starts on a clean screen."""
+    if not sys.stdout.isatty() or "--no-clear" in sys.argv:
+        return
+    if os.name == "nt":
+        os.system("cls")
+    else:
+        sys.stdout.write("\033[H\033[2J\033[3J")
+        sys.stdout.flush()
+
+
 def main():
+    clear_screen()
     how = resolve_sec_ua()
     threading.Thread(target=warm_caches, daemon=True).start()
     srv, port = None, PORT

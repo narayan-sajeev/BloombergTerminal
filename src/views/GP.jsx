@@ -24,6 +24,37 @@ function intraSeries(all, from = 0, to = all.length) {
   return { bars: bars.slice(from), prevClose: from > 0 ? all[from - 1].c : null,
     ind: { s50: null, s200: null, bb: { up: cut(bb.up), mid: cut(bb.mid), lo: cut(bb.lo) }, rsi: cut(r), macd: { line: cut(m.line), signal: cut(m.signal), hist: cut(m.hist) } } };
 }
+/** First index in bars whose date is on or after d (bars sorted by t). */
+function firstOnOrAfter(bars, d) {
+  let lo = 0, hi = bars.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (bars[m].t.slice(0, 10) < d) lo = m + 1; else hi = m; }
+  return lo;
+}
+/**
+ * Chart markers for dividends, splits and earnings inside the visible window. Each earnings marker
+ * carries the stock's reaction: the next session's move for releases after the close, otherwise the
+ * same session's move, both measured from the prior close.
+ */
+function eventMarks(all, win, ev, earn) {
+  if (!win.length) return [];
+  const t0 = win[0].t.slice(0, 10), t1 = win[win.length - 1].t.slice(0, 10), out = [];
+  const add = (d, o) => { if (d >= t0 && d <= t1) out.push({ i: firstOnOrAfter(win, d), d, ...o }); };
+  const divs = (ev && ev.div) || [];
+  divs.forEach((x, n) => {
+    // payments in the 350 days up to this one = payments a year (a slightly short window so a quarterly payer counts 4, not 5)
+    const yrAgo = new Date(Date.parse(x.t) - 350 * 864e5).toISOString().slice(0, 10), per = divs.filter((y) => y.t > yrAgo && y.t <= x.t).length;
+    const k = firstOnOrAfter(all, x.t), px = k < all.length ? all[Math.max(0, k - 1)].c : null;
+    add(x.t, { k: 'D', amt: x.amt, prev: n ? divs[n - 1].amt : null, yld: px ? (x.amt * per) / px : null, per });
+  });
+  for (const x of (ev && ev.split) || []) add(x.t, { k: 'S', num: x.num, den: x.den });
+  for (const e of (earn && earn.events) || []) {
+    const k = firstOnOrAfter(all, e.date), on = k < all.length && all[k].t.slice(0, 10) === e.date;
+    const j = e.time === 'AMC' && on ? k + 1 : k;
+    const move = j > 0 && j < all.length ? all[j].c / all[j - 1].c - 1 : null;
+    add(e.date, { k: 'E', ...e, move, moveDay: j < all.length ? all[j].t.slice(0, 10) : null, sameDay: j === k });
+  }
+  return out;
+}
 /** Index of the first bar of each session (calendar date) in a list of intraday bars. */
 function sessionStarts(bars) {
   const out = [];
@@ -45,6 +76,17 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
     api(`/api/intraday?sym=${encodeURIComponent(sym)}&tf=${tf}`).then((j) => on && setIb({ key: sym + tf, bars: j.bars || [] })).catch((e) => on && setIe(e.message));
     return () => { on = false; };
   }, [sym, tf, bucket, liveIntra]);
+  // earnings release dates (SEC 8-K filings) with Yahoo's EPS history, for the chart markers
+  const [earn, setEarn] = useState(null);
+  const isEq = getMeta(sym).type === 'EQUITY';
+  useEffect(() => {
+    if (!isLive() || !isEq || isSimSym(sym)) return undefined;
+    let on = true;
+    api(`/api/earnings?sym=${encodeURIComponent(sym)}`, 60000).then((j) => on && setEarn({ sym, ...j })).catch(() => on && setEarn({ sym, events: [] }));
+    return () => { on = false; };
+  }, [sym, isEq]);
+  const earnOk = earn && earn.sym === sym ? earn : null;
+
   // scroll sideways to move the window back in time: by bars on daily charts (periods shorter
   // than MAX), by whole sessions on live 1D/5D charts (the server keeps about 60 sessions)
   const ibOk = liveIntra && ib && ib.key === sym + tf && ib.bars.length > 1;
@@ -61,11 +103,11 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
       const e = Math.max(nWin, starts.length - pan), st = e - nWin;
       d = intraSeries(ib.bars, starts[st], e < starts.length ? starts[e] : ib.bars.length);
     } else if (intra) d = intraSeries(simIntradaySeries(sym, tf));
-    else d = dailySeries(sym, tf, pan);
+    else { d = dailySeries(sym, tf, pan); d.marks = eventMarks(getBars(sym), d.bars, S.events[sym], earnOk); }
     return { ...d, dp: dps(sym), tf, intra };
-  }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin, earnOk]); // eslint-disable-line react-hooks/exhaustive-deps
   const draw = useCallback((ctx, W, H, hv) => {
-    if (D) drawPrice(ctx, W, H, hv, D, { ...opt, sma: opt.sma && !intra });
+    if (D) drawPrice(ctx, W, H, hv, D, { ...opt, sma: opt.sma && !intra, ev: opt.ev !== false && !intra });
     else { ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText(ie ? 'INTRADAY UNAVAILABLE: ' + ie : 'LOADING INTRADAY…', 12, 16); }
   }, [D, opt, ie, intra]);
   EXP.view = D && (() => ({ name: `GP_${sym}_${tf}`, header: ['time', 'open', 'high', 'low', 'close', 'volume'], rows: D.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) }));
@@ -82,11 +124,13 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         <button className={'btn' + (opt.sma && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('sma')} title="50 and 200-day simple moving averages (daily charts)"><i className="sw" style={{ background: C.s50 }} />SMA</button>
         <button className={'btn' + (opt.bb ? ' on' : '')} onClick={() => tog('bb')} title="Bollinger bands, 20 periods, 2 standard deviations">BOLL</button>
         <button className={'btn' + (opt.log ? ' on' : '')} onClick={() => tog('log')} title="Logarithmic price scale">LOG</button>
+        <button className={'btn' + (opt.ev !== false && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('ev', opt.ev === false)} title="Earnings (E), dividend (D) and split (S) markers along the bottom of the chart; hover one for details">EVENTS</button>
         <Seg opts={['VOL', 'RSI', 'MACD', 'NONE']} val={opt.lower} set={(v) => tog('lower', v)} title="Lower panel" />
       </>}>
         <span className={cls(pr)} title="Return over the chart's period">{fpct(pr)}</span>
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
+        {earnOk && earnOk.next && earnOk.next >= new Date().toISOString().slice(0, 10) && <span className="mut" title="Next expected earnings release (Yahoo Finance)">NEXT EARNINGS <span className="amb">{earnOk.next}</span></span>}
         {pan === 0 && <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>}
       </Head>
       <Canvas draw={draw} onPan={onPan} />

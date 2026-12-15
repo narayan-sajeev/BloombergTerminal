@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 import re
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -492,3 +493,51 @@ class IntradayHistory(unittest.TestCase):
         latest = [b("2026-12-11 09:30", 9)]
         bars = self._run(hist, latest, "LONE")
         self.assertEqual([x["t"][:10] for x in bars], ["2026-12-10", "2026-12-10"])
+
+
+class EarningsAndScreener(unittest.TestCase):
+    def test_timing_from_acceptance_time(self):
+        self.assertEqual(ts._earn_timing("2026-10-30T16:31:12.000Z"), "AMC")
+        self.assertEqual(ts._earn_timing("2026-10-30T07:02:00.000Z"), "BMO")
+        self.assertEqual(ts._earn_timing("2026-10-30T11:00:00.000Z"), "DMH")
+        self.assertIsNone(ts._earn_timing(""))
+
+    def test_earnings_dates_use_item_202_and_acceptance_date(self):
+        sub = {"filings": {"recent": {
+            "form": ["8-K", "8-K", "10-Q", "8-K", "8-K"],
+            "filingDate": ["2026-10-31", "2026-09-01", "2026-11-01", "2026-07-30", "2026-07-30"],
+            "items": ["2.02,9.01", "5.02", "", "2.02", "2.02,7.01"],
+            "acceptanceDateTime": ["2026-10-30T17:45:00.000Z", "2026-09-01T08:00:00.000Z", "", "2026-07-30T16:30:00.000Z", "2026-07-30T16:40:00.000Z"]}}}
+        ev = ts.earnings_dates(sub)
+        self.assertEqual([e["date"] for e in ev], ["2026-07-30", "2026-10-30"])  # filed after 5:30 pm -> acceptance date kept
+        self.assertEqual(ev[1]["time"], "AMC")
+
+    def test_eps_matched_to_first_release_after_quarter_end(self):
+        ev = [{"date": "2026-07-30"}, {"date": "2026-10-30"}]
+        ts.attach_eps(ev, [{"date": "2026-09-30", "actual": 1.2, "est": 1.1, "surprise": 0.09}, {"date": "2025-03-31", "actual": 1, "est": 1}])
+        self.assertNotIn("eps", ev[0])
+        self.assertEqual((ev[1]["eps"], ev[1]["quarter"]), (1.2, "2026-09-30"))
+
+    def test_screen_merges_quotes_with_cached_fundamentals_and_starts_job(self):
+        saved = (ts.universe, ts.screen_quotes, ts._screen_job)
+        started = []
+        try:
+            ts.universe = lambda: {"holdings": [{"sym": "AAA", "name": "A", "sector": "Tech", "weight": 2}, {"sym": "BBB", "name": "B", "sector": "Energy", "weight": 1}], "source": "test"}
+            ts.screen_quotes = lambda syms: {"AAA": {"px": 10, "pe": 20}, "BBB": {"px": 5}}
+            ts._screen_job = lambda syms: started.append(syms)
+            ts.CACHE.mem[("fd", "AAA")] = (time.time(), {"tgt": 12, "om": 0.3})
+            ts._SCR["running"] = False
+            out = ts.screen()
+            for _ in range(50):
+                if started:
+                    break
+                time.sleep(0.01)
+            rows = {r["sym"]: r for r in out["rows"]}
+            self.assertEqual((rows["AAA"]["pe"], rows["AAA"]["tgt"]), (20, 12))
+            self.assertNotIn("tgt", rows["BBB"])
+            self.assertEqual((out["done"], out["total"]), (1, 2))
+            self.assertEqual(started, [["BBB"]])
+        finally:
+            ts.universe, ts.screen_quotes, ts._screen_job = saved
+            ts._SCR["running"] = False
+            ts.CACHE.mem.pop(("fd", "AAA"), None)

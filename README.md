@@ -24,6 +24,7 @@ export SEC_USER_AGENT="Your Name you@email.com"   # the SEC asks automated clien
 export TERMINAL_PORT=8765                         # if busy, the script tries the next 9 ports
 export MT_HOME=~/.market-terminal                 # where the disk cache lives
 python3 terminal_server.py --no-browser           # don't open a browser tab
+python3 terminal_server.py --no-clear             # keep the terminal's earlier output
 ```
 
 SEC EDGAR (used by `FA`, `CF`, `INS` and the valuation in `DES`/`RV`) requires a name and email
@@ -39,17 +40,19 @@ and the tabs that need real data say so.
 
 | Data | Source | Notes |
 |---|---|---|
-| Prices, 10-year daily history, dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. |
+| Prices, 10-year daily history, dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
 | Ticker search | Yahoo Finance search | Powers the command-line suggestions |
 | Headlines | Yahoo Finance per-symbol RSS | |
 | ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does |
-| ETF assets, expense ratios, yields; crypto market caps | Yahoo Finance batch quote | |
+| ETF assets, expense ratios, yields; crypto market caps; screener prices and multiples | Yahoo Finance batch quote | |
+| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day |
 | Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched |
 | Futures curves | Yahoo Finance, one request per listed contract month | Delayed settlement prices |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
 | Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
+| Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time |
 | Option chains | Cboe delayed quotes | Bid, ask, IV, volume, open interest, Greeks |
 
 The browser can't call these sites directly because they don't send CORS headers, so the server
@@ -65,7 +68,7 @@ or crypto (`BTC-USD`). Everything else is five buttons at the top right, each a 
 |---|---|---|
 | **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview · Chart · Financials · Analysts · Ownership · Dividends · Filings · Options · Backtest (stocks; ETFs and others show the tabs that apply) |
 | **Compare** | `COMP VOO QQQ SCHD`, or COMPARE ▸ on a security | Summary · Growth · Annual · Rolling · Drawdown · Holdings · Valuation |
-| **Markets** | `MKTS` or F2 | Indices · Sectors · Rates · Currencies · Commodities · Crypto · Economy |
+| **Markets** | `MKTS` or F2 | Indices · Sectors · Rates · Currencies · Commodities · Crypto · Economy · Screener (filter and sort the S&P 500) |
 | **ETFs** | `ETF` or F3 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
 | **Portfolio** | `PORT` or F4 | Holdings · Risk · Events |
 
@@ -98,7 +101,7 @@ Bloomberg-style codes jump straight to a tab, but nothing requires them:
 | Code | Opens |
 |---|---|
 | `DES` `GP` `FA` `ANR` `EE` `HDS` `INS` `DVD` `CF` `OMON` `BT` + ticker | Security on that tab (`GP AAPL MSFT` opens Compare) |
-| `WEI` `SECT` `YCRV` `WCRS` `CMDTY` `CRYPTO` `ECO` | Markets on that tab |
+| `WEI` `SECT` `YCRV` `WCRS` `CMDTY` `CRYPTO` `ECO` `EQS` | Markets on that tab |
 | `RV [T…]` | Compare's valuation tab; with one stock, its largest same-sector peers |
 | `RISK [BENCH]`, `EVTS` | Portfolio's risk or events tab |
 | `PORT BUY\|SELL <T> <SH> [PX]`, `PORT DEL <T>`, `PORT RESET`, `PORT CLEAR` | Record trades (realized P&L at average cost) |
@@ -151,6 +154,14 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
   Since-inception figures start at the first price Yahoo has, which for most ETFs is the launch date.
 - **Holdings overlap:** Yahoo publishes each fund's top holdings (usually ten), so overlap is measured
   on those and is a lower bound.
+- **Chart events:** E = earnings release (green beat, red miss, grey when Yahoo has no EPS for that
+  quarter), D = ex-dividend date, S = split. The earnings reaction is the next session's close vs the
+  prior close for releases after the close, otherwise that day's. Dividend yield at the time = that
+  payment × payments in the previous year / the prior close.
+- **Screener:** P/E is trailing 12 months; forward P/E uses analysts' next-12-month EPS; revenue and
+  EPS growth compare the latest quarter with the same quarter a year earlier; margins and ROE are
+  trailing 12 months; upside is the mean analyst target vs the current price. A company with no value
+  for a filtered field is left out, and a P/E ceiling never passes negative earnings.
 - **Risk:** risk contribution uses the Euler decomposition, so contributions sum to total volatility.
   Scenarios scale each holding by its beta to SPY.
 

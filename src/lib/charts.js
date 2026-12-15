@@ -154,13 +154,15 @@ export function drawPrice(ctx, W, H, hv, D, o) {
   let tl = tf(lo), th = tf(hi);
   const pd = (th - tl) * 0.06 || Math.abs(th) * 0.01 || 1;
   tl -= pd; th += pd;
-  const pw = W - padL - padR, step = pw / n, X = (i) => padL + step * (i + 0.5), Y = (v) => padT + ((th - tf(v)) / (th - tl)) * pH;
+  // event markers (earnings, dividends, splits) get their own strip at the bottom of the price panel
+  const marks = o.ev && D.marks && D.marks.length ? D.marks : null, markH = marks ? 20 : 0, prH = pH - markH;
+  const pw = W - padL - padR, step = pw / n, X = (i) => padL + step * (i + 0.5), Y = (v) => padT + ((th - tf(v)) / (th - tl)) * prH;
   const vLo = log ? Math.exp(tl) : tl, vHi = log ? Math.exp(th) : th;
   ctx.lineWidth = 1; ctx.textAlign = 'left';
   for (const v of niceTicks(vLo, vHi, Math.max(3, Math.floor(pH / 42)))) {
     if (v <= 0 && log) continue;
     const y = Math.round(Y(v)) + 0.5;
-    if (y < padT || y > padT + pH) continue;
+    if (y < padT || y > padT + prH) continue;
     hline(ctx, padL, W - padR, y, C.grid); ctx.fillStyle = C.gray; ctx.fillText(fx(v, dp), W - padR + 6, y);
   }
   const span = D.intra ? D.tf : n > 300 ? 'long' : 'short';
@@ -191,8 +193,8 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     ctx.beginPath();
     for (let i = 0; i < n; i++) { const y = Y(bars[i].c); i ? ctx.lineTo(X(i), y) : ctx.moveTo(X(i), y); }
     ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.lineTo(X(n - 1), padT + pH); ctx.lineTo(X(0), padT + pH); ctx.closePath();
-    const g = ctx.createLinearGradient(0, padT, 0, padT + pH);
+    ctx.lineTo(X(n - 1), padT + prH); ctx.lineTo(X(0), padT + prH); ctx.closePath();
+    const g = ctx.createLinearGradient(0, padT, 0, padT + prH);
     g.addColorStop(0, 'rgba(255,153,0,.22)'); g.addColorStop(1, 'rgba(255,153,0,0)');
     ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 1;
   }
@@ -231,6 +233,51 @@ export function drawPrice(ctx, W, H, hv, D, o) {
   hline(ctx, padL, W - padR, ly, 'rgba(255,153,0,.5)', [3, 3]);
   priceTag(ctx, W - padR + 1, ly, padR - 2, fx(last, dp), last >= prevC ? C.up : C.dn, '#000');
 
+  // event markers; hovering one shows its details instead of the crosshair
+  let hovMark = null;
+  if (marks) {
+    const my = padT + pH - markH / 2, dCount = marks.filter((m) => m.k === 'D').length, showD = !dCount || pw / dCount >= 9;
+    hline(ctx, padL, W - padR, padT + prH + 0.5, '#1c1c1c');
+    // markers on (nearly) the same day sit side by side instead of on top of each other
+    const vis = marks.filter((m) => m.k !== 'D' || showD).map((m) => ({ m, x: X(m.i) }))
+      .sort((a, b) => a.x - b.x || (a.m.k === 'E') - (b.m.k === 'E'));
+    for (let k = 1; k < vis.length; k++) if (vis[k].x - vis[k - 1].x < 13) vis[k].x = vis[k - 1].x + 13;
+    for (const { m, x } of vis) {
+      const r = m.k === 'E' ? 6.5 : 5.5;
+      const fill = m.k === 'E' ? (m.eps != null && m.est != null ? (m.eps >= m.est ? C.up : C.dn) : '#8a8a8a') : '#000';
+      const edge = m.k === 'E' ? '#000' : m.k === 'D' ? C.amber : C.s200;
+      ctx.beginPath(); ctx.arc(x, my, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1;
+      ctx.fillStyle = m.k === 'E' ? '#000' : edge; ctx.textAlign = 'center';
+      const f0 = ctx.font; ctx.font = 'bold 9px ' + fam(ctx); ctx.fillText(m.k, x, my + 0.5); ctx.font = f0;
+      if (hv && !hv.drag && Math.abs(hv.x - x) <= r + 2 && Math.abs(hv.y - my) <= r + 3) hovMark = { m, x };
+    }
+  }
+  if (hovMark) {
+    const { m, x } = hovMark, b = bars[m.i];
+    ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, padT); ctx.lineTo(Math.round(x) + 0.5, padT + pH - markH); ctx.stroke(); ctx.setLineDash([]);
+    const L = [];
+    if (m.k === 'E') {
+      const when = { AMC: 'after the close', BMO: 'before the open', DMH: 'during market hours' }[m.time] || '';
+      L.push([`EARNINGS · ${m.d}${when ? ' · ' + when : ''}`, C.amber]);
+      if (m.eps != null) {
+        L.push([`EPS ${fx(m.eps, 2)}${m.est != null ? '  vs estimate ' + fx(m.est, 2) : ''}`, '#fff']);
+        if (m.est != null) { const beat = m.eps >= m.est; L.push([`${beat ? 'BEAT' : 'MISSED'}${m.surprise != null ? ' by ' + fpct(Math.abs(m.surprise) * 100, 1) : ''}`, beat ? C.up : C.dn]); }
+      } else L.push(['EPS not available for this quarter', '#777']);
+      if (m.move != null) L.push([`Stock ${m.sameDay ? 'that day' : 'next day'} (${m.moveDay}): ${fpct(m.move * 100, 2)}`, m.move >= 0 ? C.up : C.dn]);
+      if (m.quarter) L.push([`Fiscal quarter ended ${m.quarter}`, '#777']);
+    } else if (m.k === 'D') {
+      L.push([`DIVIDEND · ex-date ${m.d}`, C.amber], [`$${fx(m.amt, m.amt < 0.1 ? 4 : 3)} per share`, '#fff']);
+      if (m.prev != null && Math.abs(m.amt - m.prev) > 1e-6) L.push([`${m.amt > m.prev ? 'Raised' : 'Cut'} from $${fx(m.prev, 3)} (${fpct((m.amt / m.prev - 1) * 100, 1)})`, m.amt > m.prev ? C.up : C.dn]);
+      if (m.yld != null) L.push([`Yield at the time ${fx(m.yld * 100, 2)}% (${m.per} payment${m.per === 1 ? '' : 's'} a year)`, '#aaa']);
+    } else {
+      L.push([`STOCK SPLIT · ${m.d}`, C.amber], [`${m.num}-for-${m.den}`, '#fff'], ['Earlier prices are adjusted for it', '#777']);
+    }
+    L.push([`Close ${fx(b.c, dp)}`, '#777']);
+    const right = x > padL + pw / 2;
+    drawBox(ctx, L, right ? x - 10 : x + 10, padT + pH - markH - L.length * 14 - 14, right);
+    return;
+  }
+
   // click and drag: change between two bars
   const dr = dragOf(hv);
   if (dr) {
@@ -256,7 +303,7 @@ export function drawPrice(ctx, W, H, hv, D, o) {
       [`${up ? '+' : ''}${fx(ch, dp)}   ${fpct(pct)}`, col, true],
       [span + annText(b1.c / b0.c, b0.t, b1.t).replace('  ', ' · '), '#bbb'],
       [`High ${fx(hi, dp)} · Low ${fx(lo, dp)}`, '#777'],
-    ], (xa + xb) / 2, padT, padT + pH, padL, W - padR, Y(hi), Y(lo), col);
+    ], (xa + xb) / 2, padT, padT + prH, padL, W - padR, Y(hi), Y(lo), col);
     return;
   }
 
@@ -265,8 +312,8 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     const i = clamp(Math.floor((hv.x - padL) / step), 0, n - 1), b = bars[i], x = Math.round(X(i)) + 0.5;
     ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.setLineDash([2, 3]); ctx.beginPath();
     ctx.moveTo(x, padT); ctx.lineTo(x, padT + tot); ctx.moveTo(padL, Math.round(hv.y) + 0.5); ctx.lineTo(W - padR, Math.round(hv.y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-    if (hv.y <= padT + pH) {
-      const tv = th - ((hv.y - padT) / pH) * (th - tl);
+    if (hv.y <= padT + prH) {
+      const tv = th - ((hv.y - padT) / prH) * (th - tl);
       priceTag(ctx, W - padR + 1, hv.y, padR - 2, fx(log ? Math.exp(tv) : tv, dp), '#444', '#fff');
     }
     const pc = i > 0 ? bars[i - 1].c : b.o, ch = (b.c / pc - 1) * 100;

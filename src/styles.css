@@ -123,6 +123,7 @@ table.t{border-collapse:collapse;width:100%}
 .nw td{border-bottom:1px solid #141414;vertical-align:top}
 .nw td.h{white-space:normal;text-align:left;color:#fff;line-height:1.3}
 .nw tr.click:hover td.h{color:var(--am)}
+.t.nw{table-layout:fixed;width:100%}.nw th:last-child{overflow:hidden;text-overflow:ellipsis}.nw td.src{overflow:hidden;text-overflow:ellipsis}
 .src{color:var(--am)}
 
 /* bottom bar */
@@ -191,7 +192,7 @@ table.t{border-collapse:collapse;width:100%}
 .sech{display:flex;gap:10px;align-items:baseline;padding:5px 8px;flex:none;flex-wrap:wrap}
 .clocks .clk{font-size:11px}
 @media (max-width:980px){.grid{grid-template-columns:minmax(0,1fr);grid-template-rows:360px 640px 300px}.p-watch{grid-row:1}.p-work{grid-column:1;grid-row:2}.p-news{grid-row:3}.scrbar{order:3}}
-.grid{grid-template-columns:minmax(330px,.62fr) minmax(0,2fr)}
+@media (min-width:981px){.grid{grid-template-columns:minmax(385px,.7fr) minmax(0,2fr)}}
 /* analyst ratings: consensus table, price targets, chart; the table gets enough width for its seven columns */
 .anrg{display:grid;grid-template-columns:minmax(440px,1.1fr) minmax(250px,.75fr) minmax(340px,1.6fr);gap:2px 18px;padding:6px;align-items:start}
 .anrg>*{min-width:0}
@@ -199,3 +200,12 @@ table.t{border-collapse:collapse;width:100%}
 .anr-trend{grid-column:1/3;grid-row:2;margin-top:6px}
 @media (max-width:1500px){.anrg{grid-template-columns:minmax(440px,1fr) minmax(250px,.8fr)}.anr-chart{grid-column:1/-1;grid-row:3}.anr-trend{grid-column:1/-1}}
 .t tr.sub-row td{background:#0b0b0b}
+
+/* screener filters */
+.scr-f{gap:10px;row-gap:3px}
+.scr-f .flt{display:inline-flex;align-items:center;gap:3px;color:#999;font-size:11px;white-space:nowrap}
+.inp{background:#000;color:#fff;border:1px solid #444;font:inherit;font-size:11px;height:18px;padding:0 4px}
+.inp:focus{outline:none;border-color:var(--am)}
+.scr-f input.inp{width:38px;text-align:right}
+select.inp{height:20px;color:var(--am)}
+.scr-prog{display:inline-flex;align-items:center;gap:6px}.scr-prog i{display:inline-block;width:80px;height:4px;background:#222}.scr-prog b{display:block;height:100%;background:#7a5200;transition:width .6s ease}

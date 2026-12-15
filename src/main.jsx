@@ -22,6 +22,7 @@ import { OMONView } from './views/Options.jsx';
 import { SECTView, YCRVView } from './views/Market.jsx';
 import { PORTView, RISKView } from './views/Portfolio.jsx';
 import { ECOView, CFView, INSView, DVDView } from './views/Research.jsx';
+import { SCRView } from './views/Screener.jsx';
 import { ETFView, COMPView, FundDES, etfTabFromWords } from './views/Funds.jsx';
 import { ANRView, EEView, HDSView, EVTSView } from './views/Analyst.jsx';
 import { MONView } from './views/Cross.jsx';
@@ -103,6 +104,7 @@ function MarketsScreen({ tab, setTab, load, onPick, tick }) {
   else if (MKT_SYMS[tab]) body = <MONView key={tab} kind={MKT_SYMS[tab]} onPick={onPick} tick={tick} />;
   else if (tab === 'SECTORS') body = <SECTView onPick={onPick} tick={tick} />;
   else if (tab === 'RATES') body = <YCRVView tick={tick} />;
+  else if (tab === 'SCREENER') body = <SCRView onPick={onPick} />;
   else body = <ECOView tick={tick} />;
   return <div className="fill"><Tabs tabs={MKT_TABS.map((x) => x[0])} val={tab} set={setTab} /><ViewBoundary key={tab}>{body}</ViewBoundary></div>;
 }
