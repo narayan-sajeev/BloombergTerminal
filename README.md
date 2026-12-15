@@ -185,6 +185,7 @@ npm test          # JS analytics tests + Python server tests (no network)
 | SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
 | `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |
 | Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token or changed the endpoint. Restart the server; it fetches a new token. |
+| Economy tab says FRED unavailable | FRED often refuses Python's HTTP client; the server then retries through your system `curl` automatically (the log says "switching to curl"). If both fail, FRED is down or blocking your network; try again later. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. Try `REFRESH` later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then `LIVE ON`. |
 

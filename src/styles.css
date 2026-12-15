@@ -189,3 +189,9 @@ table.t{border-collapse:collapse;width:100%}
 .clocks .clk{font-size:11px}
 @media (max-width:980px){.grid{grid-template-columns:minmax(0,1fr);grid-template-rows:360px 640px 300px}.p-watch{grid-row:1}.p-work{grid-column:1;grid-row:2}.p-news{grid-row:3}.scrbar{order:3}}
 .grid{grid-template-columns:minmax(330px,.62fr) minmax(0,2fr)}
+/* analyst ratings: consensus table, price targets, chart; the table gets enough width for its seven columns */
+.anrg{display:grid;grid-template-columns:minmax(440px,1.1fr) minmax(250px,.75fr) minmax(340px,1.6fr);gap:2px 18px;padding:6px;align-items:start}
+.anrg>*{min-width:0}
+.anr-chart{grid-column:3;grid-row:1/3;min-height:200px}
+.anr-trend{grid-column:1/3;grid-row:2;margin-top:6px}
+@media (max-width:1500px){.anrg{grid-template-columns:minmax(440px,1fr) minmax(250px,.8fr)}.anr-chart{grid-column:1/-1;grid-row:3}.anr-trend{grid-column:1/-1}}

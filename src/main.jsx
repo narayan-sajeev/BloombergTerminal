@@ -158,8 +158,9 @@ function App() {
   useEffect(() => {
     if (!live) return;
     if (isLive()) {
-      let running = false;
-      const f = () => { if (running) return; running = true; pollQuotes().then(() => setTick((t) => t + 1)).catch((e) => err('QUOTE REFRESH FAILED: ' + e.message)).finally(() => { running = false; }); };
+      let running = false, fails = 0;
+      // one slow poll (e.g. while many histories download) is normal; warn only if two in a row fail
+      const f = () => { if (running) return; running = true; pollQuotes().then(() => { fails = 0; setTick((t) => t + 1); }).catch((e) => { if (++fails >= 2) err('QUOTE REFRESH FAILED: ' + e.message); }).finally(() => { running = false; }); };
       f();
       const id = setInterval(f, 20000);
       return () => clearInterval(id);

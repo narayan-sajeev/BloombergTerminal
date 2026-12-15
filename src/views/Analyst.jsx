@@ -55,22 +55,25 @@ export function ANRView({ sym, tick }) {
   return (
     <div>
       <Head title={`ANALYST RECOMMENDATIONS · ${sym}`}><span className="mut">{getMeta(sym).name}</span></Head>
-      <div className="desg">
+      <div className="anrg">
         <div>
           <div className="kvh">CONSENSUS</div>
           <div className="anr-big"><b className={a.mean <= 2.5 ? 'pos' : a.mean <= 3.5 ? 'amb' : 'neg'}>{RATING_LABEL(a.mean)}</b><span className="mut"> {a.mean ? a.mean.toFixed(2) : '—'} on a 1 (strong buy) – 5 (strong sell) scale · {a.n || tot} analysts</span></div>
           {pct != null && <div className="gauge"><i style={{ left: `calc(${pct.toFixed(1)}% - 2px)` }} /><span>BUY</span><span>HOLD</span><span>SELL</span></div>}
           {cur && <div className="stack">{seg.map(([k, l, c]) => cur[k] ? <i key={k} title={`${l}: ${cur[k]}`} style={{ width: (cur[k] / tot) * 100 + '%', background: c }}>{cur[k]}</i> : null)}</div>}
-          <table className="t"><thead><tr><th className="l" />{seg.map(([k, l, c]) => <th key={k} style={{ color: c }}>{l.replace('STRONG ', 'STR ')}</th>)}<th>SCORE</th></tr></thead><tbody>
-            {a.trend.map((t) => <tr key={t.period}><td className="l">{PERIOD[t.period] || t.period}</td>{seg.map(([k]) => <td key={k}>{t[k]}</td>)}<td className="b">{score(t) ? score(t).toFixed(2) : '—'}</td></tr>)}
-          </tbody></table>
         </div>
         <KV title="12-MONTH PRICE TARGETS" rows={[
           ['LAST PRICE', fx(px, dp)], ['MEAN TARGET', fx(a.tgtMean, dp), 'amb'], ['UPSIDE TO MEAN', fracSg(up(a.tgtMean), 1), cls(up(a.tgtMean))],
           ['MEDIAN TARGET', fx(a.tgtMedian, dp)], ['HIGH TARGET', `${fx(a.tgtHigh, dp)} (${fracSg(up(a.tgtHigh), 0)})`, 'pos'],
           ['LOW TARGET', `${fx(a.tgtLow, dp)} (${fracSg(up(a.tgtLow), 0)})`, 'neg'], ['TARGET SPREAD', a.tgtHigh && a.tgtLow && a.tgtMean ? frac((a.tgtHigh - a.tgtLow) / a.tgtMean, 0) : '—', '', 'High minus low, relative to the mean: a wide spread means analysts disagree'],
         ]} />
-        <div style={{ gridColumn: 'span 2', minHeight: 200 }}><div className="kvh">1-YEAR PRICE AND THE TARGET RANGE</div><Canvas draw={draw} minH={190} /></div>
+        <div className="anr-chart"><div className="kvh">1-YEAR PRICE AND THE TARGET RANGE</div><Canvas draw={draw} minH={190} /></div>
+        <div className="anr-trend">
+          <div className="kvh">RATINGS OVER THE LAST 4 MONTHS</div>
+          <table className="t"><thead><tr><th className="l" />{seg.map(([k, l, c]) => <th key={k} style={{ color: c }}>{l.replace('STRONG ', 'STR ')}</th>)}<th>SCORE</th></tr></thead><tbody>
+            {a.trend.map((t) => <tr key={t.period}><td className="l">{PERIOD[t.period] || t.period}</td>{seg.map(([k]) => <td key={k}>{t[k]}</td>)}<td className="b">{score(t) ? score(t).toFixed(2) : '—'}</td></tr>)}
+          </tbody></table>
+        </div>
       </div>
       <div className="kvh" style={{ margin: '4px 6px' }}>RATING CHANGES · newest first</div>
       <table className="t">

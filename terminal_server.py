@@ -188,7 +188,7 @@ _SEC_LOCK = threading.Lock()
 _SEC_LAST = [0.0]
 
 
-def http_get(url, headers=None, timeout=20):
+def http_get(url, headers=None, timeout=20, tries=3):
     h = {"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip"}
     if headers:
         h.update(headers)
@@ -199,7 +199,7 @@ def http_get(url, headers=None, timeout=20):
             if wait > 0:
                 time.sleep(wait)
             _SEC_LAST[0] = time.time()
-    for attempt in range(3):
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
                 data = r.read()
@@ -717,8 +717,13 @@ def curve():
 
 
 # --------------------------------------------------------------------------- FRED
+def _lines(text):
+    """Normalize \\r\\n and bare \\r line endings (FRED's combined CSV uses them) and drop a BOM."""
+    return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def parse_fred_csv(text):
-    rd = csv.reader(io.StringIO(text))
+    rd = csv.reader(io.StringIO(_lines(text), newline=""))
     next(rd, None)  # header: observation_date (or DATE), SERIES_ID
     dates, vals = [], []
     for row in rd:
@@ -730,28 +735,167 @@ def parse_fred_csv(text):
     return dates, vals
 
 
-def fred_series(sid):
-    def load():
-        start = (dt.date.today() - dt.timedelta(days=11 * 366)).isoformat()
-        url = "https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode({"id": sid, "cosd": start})
-        dates, vals = parse_fred_csv(http_get(url).decode("utf-8-sig"))
-        if not dates:
-            raise NotFound(f"FRED has no data for {sid}")
-        return {"id": sid, "dates": dates, "values": vals}
-    return CACHE.get(("fred", sid), 6 * 3600, load)
+def parse_fred_txt(text):
+    """FRED's plain-text download: a header block, then 'YYYY-MM-DD  value' lines."""
+    dates, vals = [], []
+    for ln in _lines(text).split("\n"):
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\S+)", ln.strip())
+        if m:
+            v = _num(m.group(2))
+            if v is not None:
+                dates.append(m.group(1))
+                vals.append(v)
+    return dates, vals
+
+
+def parse_fred_multi(text):
+    """fredgraph.csv with several ids: one date column, then one column per series (blank or '.' if missing)."""
+    rd = csv.reader(io.StringIO(_lines(text), newline=""))
+    hdr = next(rd, None) or []
+    ids = [h.strip() for h in hdr[1:]]
+    out = {i: ([], []) for i in ids}
+    for row in rd:
+        if not row or not re.match(r"^\d{4}-\d{2}-\d{2}$", row[0]):
+            continue
+        for k, sid in enumerate(ids, 1):
+            v = _num(row[k].strip()) if k < len(row) and row[k].strip() not in ("", ".") else None
+            if v is not None:
+                out[sid][0].append(row[0])
+                out[sid][1].append(v)
+    return {k: v for k, v in out.items() if v[0]}
+
+
+def curl_get(url, headers=None, timeout=25, http1=False, ua=UA):
+    """Fetch with the system curl. Some sites (FRED) drop Python's own HTTPS client but accept curl.
+    ua=None keeps curl's own User-Agent; http1 forces HTTP/1.1."""
+    import shutil
+    import subprocess
+    exe = shutil.which("curl")
+    if not exe:
+        raise Upstream("curl not available")
+    cmd = [exe, "-sS", "-L", "--compressed", "-m", str(timeout), "-w", "\n%{http_code}"]
+    if ua:
+        cmd += ["-A", ua]
+    if http1:
+        cmd.append("--http1.1")
+    for k, v in (headers or {}).items():
+        cmd += ["-H", f"{k}: {v}"]
+    try:
+        r = subprocess.run(cmd + [url], capture_output=True, timeout=timeout + 5)
+    except subprocess.TimeoutExpired:
+        raise Upstream("curl timed out")
+    body, _, code = r.stdout.rpartition(b"\n")
+    if r.returncode != 0 or not code.strip().isdigit():
+        raise Upstream(f"curl failed: {r.stderr.decode('utf-8', 'replace').strip()[:120] or r.returncode}")
+    if int(code) >= 400:
+        raise Upstream(f"HTTP {int(code)} via curl")
+    return body
+
+
+# FRED: Python's HTTPS client is often dropped by FRED's front end, so after the first refusal
+# every FRED request goes through curl. All series come in one request when possible.
+_FRED = {"curl": False, "variant": None, "lock": threading.Lock()}
+# Ways to call curl, most likely to be accepted first: a browser User-Agent on a non-browser
+# connection is what bot filters flag, so curl's own identity over HTTP/1.1 goes first.
+CURL_VARIANTS = (("HTTP/1.1, curl identity", True, None), ("HTTP/1.1, browser identity", True, UA),
+                 ("HTTP/2, curl identity", False, None), ("HTTP/2, browser identity", False, UA))
+FRED_REF = {"Referer": "https://fred.stlouisfed.org/", "Accept": "text/csv,text/plain,*/*"}
+
+
+def fred_get(url):
+    if not _FRED["curl"]:
+        try:
+            raw = http_get(url, FRED_REF, timeout=12, tries=1)
+            if not raw.lstrip().startswith(b"<"):
+                return raw.decode("utf-8-sig", "replace")
+        except (Upstream, NotFound) as e:
+            log(f"FRED refused Python's HTTP client ({e}); switching to curl")
+        with _FRED["lock"]:
+            _FRED["curl"] = True
+    variants = [v for v in CURL_VARIANTS if v[0] == _FRED["variant"]] + [v for v in CURL_VARIANTS if v[0] != _FRED["variant"]]
+    errs = []
+    for name, http1, ua in variants:
+        try:
+            raw = curl_get(url, {"Accept": "text/csv,text/plain,*/*"}, timeout=20, http1=http1, ua=ua).decode("utf-8-sig", "replace")
+        except Upstream as e:
+            errs.append(f"{name}: {e}")
+            continue
+        if raw.lstrip().startswith("<"):
+            errs.append(f"{name}: got a web page")
+            continue
+        if _FRED["variant"] != name:
+            log(f"FRED accepted curl with {name}")
+            _FRED["variant"] = name
+        return raw
+    raise Upstream("FRED refused every connection type (" + "; ".join(errs) + ")")
+
+
+def fred_start():
+    return (dt.date.today() - dt.timedelta(days=11 * 366)).isoformat()
+
+
+def fred_one(sid):
+    """Single series, trying FRED's three download URLs."""
+    start, errs = fred_start(), []
+    for url, parse in (
+        ("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode({"id": sid, "cosd": start}), parse_fred_csv),
+        (f"https://fred.stlouisfed.org/series/{sid}/downloaddata/{sid}.csv", parse_fred_csv),
+        (f"https://fred.stlouisfed.org/data/{sid}.txt", parse_fred_txt),
+    ):
+        try:
+            try:
+                dates, vals = parse(fred_get(url))
+            except (csv.Error, ValueError, IndexError) as e:
+                errs.append(f"unreadable file ({e})")
+                continue
+            if dates:
+                keep = [k for k, d in enumerate(dates) if d >= start]
+                return {"id": sid, "dates": [dates[k] for k in keep], "values": [vals[k] for k in keep]}
+            errs.append("no rows")
+        except (Upstream, NotFound) as e:
+            errs.append(str(e))
+    raise Upstream(f"{sid}: " + " / ".join(errs))
+
+
+# Native frequency of the series the Economy tab uses. Series are requested together only with
+# others of the same frequency, so FRED never converts them (it aggregates mixed-frequency
+# downloads to the lowest common frequency). Unknown ids are fetched one at a time.
+FRED_FREQ = {"DFF": "d", "T10Y2Y": "d", "DFII10": "d", "T10YIE": "d", "ICSA": "w", "CPIAUCSL": "m", "CPILFESL": "m",
+             "PCEPILFE": "m", "UNRATE": "m", "PAYEMS": "m", "INDPRO": "m", "RSAFS": "m", "UMCSENT": "m", "A191RL1Q225SBEA": "q"}
 
 
 def fred(ids):
-    out, errors = {}, {}
-    futs = {i: POOL.submit(fred_series, i) for i in ids}
-    for i, f in futs.items():
-        try:
-            out[i] = f.result()
-        except Exception as e:
-            errors[i] = str(e)
-    if not out:
-        raise Upstream("FRED unavailable: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
-    return {"series": out, "errors": errors, "source": "FRED, Federal Reserve Bank of St. Louis"}
+    """One fredgraph request per frequency group; anything still missing is fetched one at a time."""
+    def load():
+        start, out, errors = fred_start(), {}, {}
+        groups = {}
+        for i in ids:
+            groups.setdefault(FRED_FREQ.get(i, "?" + i), []).append(i)
+        for grp in groups.values():
+            url = "https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode(
+                {"id": ",".join(grp), "cosd": ",".join([start] * len(grp))}, safe=",")
+            try:
+                for sid, (dates, vals) in parse_fred_multi(fred_get(url)).items():
+                    if sid in grp:
+                        out[sid] = {"id": sid, "dates": dates, "values": vals}
+            except (Upstream, NotFound, csv.Error, ValueError, IndexError) as e:
+                log(f"FRED request for {','.join(grp)} failed: {e}")
+                if "refused every connection type" in str(e):  # refusing this machine outright: stop here
+                    raise Upstream("FRED is refusing connections from this computer right now; try again later")
+        t0 = time.time()
+        for sid in [i for i in ids if i not in out]:
+            if time.time() - t0 > 45:  # FRED is down; don't keep the page waiting
+                errors[sid] = "skipped: FRED not responding"
+                continue
+            try:
+                out[sid] = fred_one(sid)
+            except (Upstream, NotFound) as e:
+                errors[sid] = str(e)
+        log(f"FRED: {len(out)}/{len(ids)} series" + (f"; {next(iter(errors.values()))}" if errors else "") + (" (via curl)" if _FRED["curl"] else ""))
+        if not out:
+            raise Upstream("FRED unavailable: " + next(iter(errors.values()), "no data"))
+        return {"series": out, "errors": errors, "source": "FRED, Federal Reserve Bank of St. Louis"}
+    return CACHE.get(("fred", ",".join(ids)), 6 * 3600, load)
 
 
 # --------------------------------------------------------------------------- SEC EDGAR
@@ -1137,8 +1281,13 @@ def options(sym):
     def load():
         s = sym.upper()
         cs = "_" + s[1:] if s.startswith("^") else s
-        j = get_json(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{urllib.parse.quote(cs)}.json",
-                     {"Referer": "https://www.cboe.com/", "Origin": "https://www.cboe.com"})
+        try:
+            j = get_json(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{urllib.parse.quote(cs)}.json",
+                         {"Referer": "https://www.cboe.com/", "Origin": "https://www.cboe.com"})
+        except Upstream as e:
+            if "403" in str(e):  # Cboe answers 403 for symbols it has no chain for (e.g. ^IXIC)
+                raise NotFound(f"Cboe has no listed options for {sym}")
+            raise
         spot, exps = parse_cboe(j)
         if not exps:
             raise NotFound(f"Cboe has no listed options for {sym}")
@@ -1181,9 +1330,9 @@ class YahooSession:
                     return c
             raise Upstream("Yahoo Finance did not issue a session token (crumb)")
 
-    def get_json(self, url):
+    def get_json(self, url, tries=3):
         last = None
-        for attempt in range(3):
+        for attempt in range(tries):
             crumb = self.get_crumb(force=attempt > 0 and last == "auth")
             full = url + ("&" if "?" in url else "?") + "crumb=" + urllib.parse.quote(crumb)
             try:
@@ -1480,8 +1629,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the browser gave up on this request (e.g. a timeout); nothing to send it to
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)

@@ -26,12 +26,13 @@ function transform(def, dates, values) {
 }
 
 export function ECOView({ tick }) {
-  const live = isLive(), [sel, setSel] = useState(ECO[0].id);
-  const st = useAsync(() => (live ? api('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 60000) : null), [live]);
+  const live = isLive(), [sel0, setSel] = useState(null), [attempt, setAttempt] = useState(0);
+  const st = useAsync(() => (live ? api('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 120000) : null), [live, attempt]);
   const series = useMemo(() => {
     if (!st.data) return null;
     return Object.fromEntries(ECO.map((def) => { const s = st.data.series[def.id]; return [def.id, s ? transform(def, s.dates, s.values) : null]; }));
   }, [st.data]);
+  const sel = sel0 && series && series[sel0] ? sel0 : (series && (ECO.find((e) => series[e.id]) || ECO[0]).id) || ECO[0].id;
   const def = ECO.find((e) => e.id === sel), cur = series && series[sel];
   const draw = useCallback((ctx, W, H, hv) => {
     if (!cur) return;
@@ -41,7 +42,7 @@ export function ECOView({ tick }) {
   }, [cur, def]);
   if (!live) return NEEDS_SERVER('ECO');
   if (st.loading && !st.data) return <Loading what="ECONOMIC DATA FROM FRED" />;
-  if (st.err) return <Empty msg={`FRED unavailable: ${st.err}`} />;
+  if (st.err) return <div className="empty"><span className="neg">FRED unavailable: {st.err}</span><br /><br /><button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button> <span className="mut">The server window shows the detailed error.</span></div>;
   const fmtV = (d, v) => (v == null ? '—' : fx(v, Math.abs(v) >= 100 ? 0 : 2) + (d.unit === '%' ? '%' : d.unit ? d.unit : ''));
   EXP.view = () => ({ name: 'ECO_' + sel, header: ['date', sel], rows: cur ? cur.dates.map((d, i) => [d, cur.v[i]]) : [] });
   let group = null;
@@ -67,7 +68,7 @@ export function ECOView({ tick }) {
               );
             })}</tbody>
           </table>
-          {Object.keys(st.data.errors || {}).length > 0 && <Note>Unavailable: {Object.keys(st.data.errors).join(', ')}</Note>}
+          {Object.keys(st.data.errors || {}).length > 0 && <Note>Unavailable: {Object.keys(st.data.errors).join(', ')} <button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button></Note>}
         </div>
         <Canvas draw={draw} />
       </div>

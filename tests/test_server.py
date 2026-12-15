@@ -1,10 +1,11 @@
 """Unit tests for terminal_server.py parsing and math. Run: python3 -m unittest discover -s tests -v"""
 import datetime as dt
-import json
 import os
 import sys
 import tempfile
 import unittest
+import re
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -336,6 +337,114 @@ class UniverseSources(unittest.TestCase):
             self.assertEqual(calls, ["spy", "ivv"])
         finally:
             ts.universe_spy, ts.universe_ivv, ts.universe_wiki, ts.CACHE = orig
+
+
+class FredFallback(unittest.TestCase):
+    def setUp(self):
+        self.orig = (ts.http_get, ts.curl_get, ts.CACHE)
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        ts._FRED["curl"] = False
+
+    def tearDown(self):
+        ts.http_get, ts.curl_get, ts.CACHE = self.orig
+        ts._FRED["curl"] = False
+
+    def test_grouped_by_frequency(self):
+        urls = []
+        def curl(url, *a, **k):
+            urls.append(urllib.parse.unquote(url))
+            ids = re.search(r"id=([A-Z0-9,]+)", urllib.parse.unquote(url)).group(1).split(",")
+            return ("observation_date," + ",".join(ids) + "\n2025-10-01," + ",".join("1" for _ in ids) + "\n").encode()
+        ts.http_get, ts.curl_get = (lambda *a, **k: (_ for _ in ()).throw(ts.Upstream("x"))), curl
+        out = ts.fred(["DFF", "T10Y2Y", "UNRATE", "CPIAUCSL", "A191RL1Q225SBEA", "NEWID"])
+        self.assertEqual(len(out["series"]), 6)
+        got = sorted(re.search(r"id=([A-Z0-9,]+)", u).group(1) for u in urls)
+        self.assertEqual(got, ["A191RL1Q225SBEA", "DFF,T10Y2Y", "NEWID", "UNRATE,CPIAUCSL"])
+
+    def test_carriage_return_line_endings(self):
+        for nl in ("\r", "\r\n"):
+            text = "\ufeff" + nl.join(["observation_date,DFF,UNRATE", "2025-10-01,4.1,4.4", "2025-11-01,4.0,4.5", ""])
+            out = ts.parse_fred_multi(text)
+            self.assertEqual(out["UNRATE"][1], [4.4, 4.5])
+            self.assertEqual(out["DFF"][1], [4.1, 4.0])
+            one = nl.join(["observation_date,DFF", "2025-10-01,4.1", "2025-11-01,4.0", ""])
+            self.assertEqual(ts.parse_fred_csv(one)[1], [4.1, 4.0])
+
+    def test_multi_csv(self):
+        text = "observation_date,DFF,UNRATE\n2025-10-01,4.1,4.4\n2025-10-02,4.1,\n2025-11-01,.,4.5\n"
+        out = ts.parse_fred_multi(text)
+        self.assertEqual(out["DFF"], (["2025-10-01", "2025-10-02"], [4.1, 4.1]))
+        self.assertEqual(out["UNRATE"], (["2025-10-01", "2025-11-01"], [4.4, 4.5]))
+
+    def test_python_refused_then_curl_combined(self):
+        calls = []
+        def refused(url, *a, **k):
+            calls.append("py")
+            raise ts.Upstream("fred.stlouisfed.org: Remote end closed connection without response")
+        def curl(url, *a, **k):
+            calls.append("curl")
+            return b"observation_date,DFF,UNRATE\n2025-10-01,4.1,4.4\n"
+        ts.http_get, ts.curl_get = refused, curl
+        out = ts.fred(["DFF", "UNRATE"])
+        self.assertEqual(sorted(out["series"]), ["DFF", "UNRATE"])
+        self.assertEqual(calls, ["py", "curl", "curl"])  # daily and monthly groups; Python tried only once
+        self.assertTrue(ts._FRED["curl"])
+
+    def test_curl_variants_tried_in_order_and_remembered(self):
+        tried = []
+        def refused(url, *a, **k):
+            raise ts.Upstream("timed out")
+        def curl(url, headers=None, timeout=25, http1=False, ua=ts.UA):
+            tried.append((http1, ua is None))
+            if http1 and ua is not None:  # only "HTTP/1.1, browser identity" works
+                return b"observation_date,DFF\n2025-10-01,4.1\n"
+            raise ts.Upstream("curl: (92) HTTP/2 stream 1 was not closed cleanly")
+        ts.http_get, ts.curl_get = refused, curl
+        ts._FRED["variant"] = None
+        self.assertIn("DFF", ts.fred(["DFF"])["series"])
+        self.assertEqual(tried, [(True, True), (True, False)])
+        self.assertEqual(ts._FRED["variant"], "HTTP/1.1, browser identity")
+        tried.clear()
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        ts.fred(["DFF"])
+        self.assertEqual(tried, [(True, False)])  # the working variant goes first next time
+        ts._FRED["variant"] = None
+
+    def test_fully_blocked_fails_fast(self):
+        calls = []
+        def refused(url, *a, **k):
+            calls.append(url)
+            raise ts.Upstream("reset")
+        ts.http_get, ts.curl_get = refused, refused
+        with self.assertRaises(ts.Upstream) as cm:
+            ts.fred(["DFF", "UNRATE", "CPIAUCSL"])
+        self.assertIn("refusing connections", str(cm.exception))
+        self.assertEqual(len(calls), 1 + len(ts.CURL_VARIANTS))  # one combined attempt, no per-series retries
+
+    def test_missing_series_fetched_one_at_a_time(self):
+        def fake(url, *a, **k):
+            if "id=CPIAUCSL%2CUNRATE" in url or "id=CPIAUCSL,UNRATE" in url:
+                return b"observation_date,CPIAUCSL\n2025-10-01,4.1\n"
+            if "fredgraph" in url:
+                raise ts.Upstream("timed out")
+            if "downloaddata" in url:
+                return b"<!DOCTYPE html><html></html>"
+            return b"Title: Unemployment Rate\n\nDATE        VALUE\n2025-10-01   4.4\n2025-11-01   4.5\n"
+        ts.http_get = fake
+        ts.curl_get = fake
+        out = ts.fred(["CPIAUCSL", "UNRATE"])
+        self.assertEqual(out["series"]["UNRATE"]["values"], [4.4, 4.5])
+        self.assertEqual(out["series"]["CPIAUCSL"]["values"], [4.1])
+
+
+
+class YahooSessionFetch(unittest.TestCase):
+    def test_get_json_adds_crumb(self):
+        ys, seen = ts.YahooSession(), []
+        ys.get_crumb = lambda force=False: "abc"
+        ys._open = lambda url, timeout=20: (seen.append(url), b'{"ok": 1}')[1]
+        self.assertEqual(ys.get_json("https://query2.finance.yahoo.com/v7/finance/quote?symbols=SPY"), {"ok": 1})
+        self.assertTrue(seen[0].endswith("&crumb=abc"))
 
 
 if __name__ == "__main__":
