@@ -1778,7 +1778,18 @@ def main():
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        log("stopped")
+        pass
+    # Exit at once: background fetches may still be waiting on Yahoo/FRED, and
+    # Python would otherwise block on them at exit (a second Ctrl+C then prints
+    # a traceback). Cache files are written atomically, so nothing is left half-done.
+    try:
+        srv.server_close()
+    except Exception:
+        pass
+    log("stopped")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":
