@@ -331,7 +331,7 @@ class UniverseSources(unittest.TestCase):
             return f
         orig = (ts.universe_spy, ts.universe_ivv, ts.universe_wiki, ts.CACHE)
         ts.universe_spy, ts.universe_ivv = boom("spy"), boom("ivv")
-        ts.universe_wiki = lambda: {"asOf": None, "source": "wiki", "holdings": [1]}
+        ts.universe_wiki = lambda: {"asOf": None, "source": "wiki", "holdings": [{"sym": "A", "sector": "Energy"}]}
         ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
         try:
             self.assertEqual(ts.universe()["source"], "wiki")
@@ -541,3 +541,19 @@ class EarningsAndScreener(unittest.TestCase):
             ts.universe, ts.screen_quotes, ts._screen_job = saved
             ts._SCR["running"] = False
             ts.CACHE.mem.pop(("fd", "AAA"), None)
+
+
+class SectorFill(unittest.TestCase):
+    def test_fills_blank_or_dash_sectors_from_another_source(self):
+        saved = ts.sector_maps
+        try:
+            ts.sector_maps = lambda: iter([("test", {"AAA": "Energy", "BRK-B": "Financials"})])
+            u = {"holdings": [{"sym": "AAA", "sector": "-"}, {"sym": "BRK-B", "sector": ""}, {"sym": "CCC", "sector": "-"}]}
+            ts.fill_sectors(u)
+            self.assertEqual([h["sector"] for h in u["holdings"]], ["Energy", "Financials", ""])
+        finally:
+            ts.sector_maps = saved
+
+    def test_leaves_complete_sectors_alone(self):
+        u = {"holdings": [{"sym": f"S{i}", "sector": "Energy"} for i in range(10)]}
+        self.assertIs(ts.fill_sectors(u), u)

@@ -671,20 +671,63 @@ def universe_wiki():
     return {"asOf": dt.date.today().isoformat(), "source": "S&P 500 members (Wikipedia) weighted by Yahoo market cap (approximate)", "holdings": rows}
 
 
+def _has_sector(h):
+    return bool((h.get("sector") or "").strip(" -"))
+
+
+def sector_maps():
+    """Yield {symbol: GICS sector} maps from sources that publish sectors (State Street's SPY file
+    sometimes leaves the column blank or "-")."""
+    def ivv():
+        _, rows = parse_ivv(http_get(IVV_URL, {"Referer": "https://www.ishares.com/us/products/239726/ishares-core-sp-500-etf",
+                                              "Accept": "text/csv,application/octet-stream,*/*"}).decode("utf-8-sig", "replace"))
+        return "iShares IVV", {h["sym"]: h["sector"] for h in rows if _has_sector(h)}
+
+    def wiki():
+        cons = parse_wiki_constituents(http_get(WIKI_URL, timeout=30).decode("utf-8", "replace"))
+        return "Wikipedia", {TICKER_FIX.get(t, t.replace(".", "-")): SECTOR_FIX.get(sec.strip().lower(), sec.strip()) for t, _, sec in cons if sec.strip()}
+    for fn in (ivv, wiki):
+        try:
+            yield fn()
+        except (Upstream, NotFound) as e:
+            log(f"sector source failed: {e}")
+
+
+def fill_sectors(u):
+    """Fill in missing sectors (matching by ticker) when most holdings have none."""
+    hold = u.get("holdings") or []
+    if not hold or sum(map(_has_sector, hold)) >= 0.8 * len(hold):
+        return u
+    for name, m in sector_maps():
+        n = 0
+        for h in hold:
+            if not _has_sector(h):
+                sec = m.get(h["sym"]) or m.get(h["sym"].replace("-", "."))
+                if sec:
+                    h["sector"], n = sec, n + 1
+        log(f"universe: sectors for {n} companies from {name}")
+        if sum(map(_has_sector, hold)) >= 0.95 * len(hold):
+            break
+    for h in hold:
+        if not _has_sector(h):
+            h["sector"] = ""
+    return u
+
+
 def universe():
     """S&P 500 companies with index weights and GICS sectors, from the first source that works."""
     def load():
         errs = []
         for name, fn in (("State Street SPY", universe_spy), ("iShares IVV", universe_ivv), ("Wikipedia + Yahoo", universe_wiki)):
             try:
-                u = fn()
+                u = fill_sectors(fn())
                 log(f"universe: {len(u['holdings'])} S&P 500 companies from {name}" + (f" as of {u['asOf']}" if u.get("asOf") else ""))
                 return u
             except (Upstream, NotFound) as e:
                 errs.append(f"{name}: {e}")
                 log(f"universe source {name} failed: {e}")
         raise Upstream("; ".join(errs))
-    return CACHE.get(("universe",), 86400, load)
+    return CACHE.get(("universe", 2), 86400, load)
 
 
 # --------------------------------------------------------------------------- Treasury

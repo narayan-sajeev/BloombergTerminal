@@ -63,7 +63,7 @@ export function NewsPane({ sym, mode, tick, onOpen }) {
   if (!items.length) return <Empty msg={rn && rn.err ? `Headlines unavailable: ${rn.err}` : `No recent headlines for ${key}.`} />;
   return (
     <table className="t nw">
-      <thead><tr><th className="l" style={{ width: 70 }}>TIME (NY)</th><th className="l" style={{ width: 90 }}>SOURCE</th><th className="l">HEADLINE <span className="mut">· {live ? 'Yahoo Finance RSS' : 'simulated from simulated prices'}</span></th></tr></thead>
+      <thead><tr><th className="l" style={{ width: 'calc(11ch + 14px)' }}>TIME (NY)</th><th className="l" style={{ width: 'calc(10ch + 14px)' }}>SOURCE</th><th className="l">HEADLINE <span className="mut">· {live ? 'Yahoo Finance RSS' : 'simulated from simulated prices'}</span></th></tr></thead>
       <tbody>{items.map((it) => <tr key={it.id} className="click" onClick={() => onOpen(it)}><td className="l dimc">{timeLabel(it.ts)}</td><td className="l src">{it.src}</td><td className="h">{it.head}</td></tr>)}</tbody>
     </table>
   );
