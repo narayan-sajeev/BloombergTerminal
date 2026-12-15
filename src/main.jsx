@@ -152,6 +152,51 @@ function App() {
   const ref = useRef({});
   ref.current = { active, screen, secTab, comp, modal, pane, port };
 
+  // ---- back/forward navigation: every change of screen, security, tab or comparison is a step.
+  // Steps are mirrored into the browser history, so the ◀ ▶ buttons, Alt+← / Alt+→, the
+  // browser's own buttons and trackpad swipes all walk through the same list.
+  const nav = { screen, active, secTab, mktTab, portTab, etfTab, comp };
+  const keyOf = (n) => [n.screen, n.active, n.secTab, n.mktTab, n.portTab, n.etfTab, n.comp && n.comp.id].join('|');
+  const navKey = keyOf(nav);
+  const hist2 = useRef({ back: [], fwd: [], prev: null, prevKey: null, restoring: false });
+  const [canNav, setCanNav] = useState({ back: false, fwd: false });
+  const syncNav = () => { const h = hist2.current; setCanNav({ back: h.back.length > 0, fwd: h.fwd.length > 0 }); };
+  useEffect(() => {
+    const h = hist2.current;
+    if (h.prev && !h.restoring && h.prevKey !== navKey) {
+      h.back.push(h.prev); h.fwd = [];
+      if (h.back.length > 100) h.back.shift();
+      try { window.history.pushState({ mt: h.back.length }, ''); } catch (e) { /* history API unavailable */ }
+    }
+    h.restoring = false;
+    h.prev = nav; h.prevKey = navKey;
+    syncNav();
+  }, [navKey]);
+  const restore = (s) => {
+    const h = hist2.current;
+    h.restoring = keyOf(s) !== h.prevKey;
+    setScreen(s.screen); setActive(s.active); setSecTab(s.secTab); setMktTab(s.mktTab);
+    setPortTab(s.portTab); setEtfTab(s.etfTab); setComp(s.comp); setPane(2);
+  };
+  const stepBack = () => { const h = hist2.current, s = h.back.pop(); if (!s) return; h.fwd.push(h.prev); restore(s); syncNav(); };
+  const stepFwd = () => { const h = hist2.current, s = h.fwd.pop(); if (!s) return; h.back.push(h.prev); restore(s); syncNav(); };
+  const stepRef = useRef(null);
+  stepRef.current = { stepBack, stepFwd };
+  useEffect(() => {
+    // each browser entry records how many steps lie behind it, which tells back from forward
+    const on = (e) => {
+      const at = (e.state && e.state.mt) || 0, n = hist2.current.back.length;
+      if (at < n) stepRef.current.stepBack(); else if (at > n) stepRef.current.stepFwd();
+    };
+    window.addEventListener('popstate', on);
+    return () => window.removeEventListener('popstate', on);
+  }, []);
+  // go through the browser history when possible so it stays in step with our list
+  const goBack = () => { if (!hist2.current.back.length) return; try { window.history.back(); } catch (e) { stepBack(); } };
+  const goFwd = () => { if (!hist2.current.fwd.length) return; try { window.history.forward(); } catch (e) { stepFwd(); } };
+  const goRef = useRef(null);
+  goRef.current = { goBack, goFwd };
+
   const note = (m) => setStatus({ msg: m, err: false, id: Date.now() });
   const err = (m) => setStatus({ msg: m, err: true, id: Date.now() });
 
@@ -309,6 +354,7 @@ function App() {
       const ae = document.activeElement, inInput = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
       if (e.key === 'Escape') { if (ref.current.modal) setModal(null); inputRef.current && inputRef.current.focus(); return; }
       if (e.key === '/' && !inInput) { e.preventDefault(); inputRef.current && inputRef.current.focus(); return; }
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey && (!inInput || !e.target.value)) { e.preventDefault(); goRef.current[e.key === 'ArrowLeft' ? 'goBack' : 'goFwd'](); return; }
       const fk = { F1: 'HELP', F2: 'MKTS', F3: 'ETF', F4: 'PORT', F5: 'REFRESH' }[e.key];
       if (fk) { e.preventDefault(); runRef.current(fk); return; }
       if (!inInput && ref.current.pane === 1 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -357,7 +403,7 @@ function App() {
   else vp = <PortfolioScreen tab={portTab} setTab={setPortTab} port={port} bench={riskBench} load={needSome} onPick={pick} onCmd={run} tick={tick} />;
   const scrBar = (
     <span className="scrbar">
-      {SCREENS.map(([k, l]) => <button key={k} className={'scr' + (screen === k ? ' on' : '')} onClick={() => goScreen(k)}>{k === 'SEC' ? active : l}</button>)}
+      {SCREENS.map(([k, l]) => <button key={k} className={'scr' + (k === 'SEC' ? ' sec' : '') + (screen === k ? ' on' : '')} title={k === 'SEC' ? active : undefined} onClick={() => goScreen(k)}>{k === 'SEC' ? active : l}</button>)}
     </span>
   );
   const showHints = focus && showH && q0 && (fnMatches.length || search.length);
@@ -365,6 +411,10 @@ function App() {
   return (
     <div className="app">
       <header className="top">
+        <span className="navbtns">
+          <button className="scr nav" disabled={!canNav.back} title="Back (Alt+←)" onClick={goBack}>◀</button>
+          <button className="scr nav" disabled={!canNav.fwd} title="Forward (Alt+→)" onClick={goFwd}>▶</button>
+        </span>
         <span className="badge">TERMINAL</span>
         <div className={'cmdwrap' + (focus ? ' f' : '')}>
           <span className="prompt">{busy ? <span className="blink">■</span> : null}&gt;</span>

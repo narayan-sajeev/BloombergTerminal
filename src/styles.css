@@ -10,7 +10,7 @@ a{color:var(--am)}
 /* top bar */
 .top{display:flex;align-items:center;gap:8px;padding:0 6px;border-bottom:1px solid var(--am);min-width:0}
 .badge{background:var(--am);color:#000;font-weight:700;padding:2px 7px;letter-spacing:2px;flex:none}
-.cmdwrap{position:relative;flex:1 1 520px;max-width:680px;min-width:180px;display:flex;align-items:center;border:1px solid var(--mu);height:22px}
+.cmdwrap{position:relative;flex:0 1 600px;min-width:180px;display:flex;align-items:center;border:1px solid var(--mu);height:22px}
 .cmdwrap.f{border-color:var(--am)}
 .prompt{color:var(--am);padding:0 6px;white-space:nowrap;flex:none}
 .cmd{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font:inherit;text-transform:uppercase;height:100%;caret-color:var(--am)}
@@ -181,7 +181,10 @@ table.t{border-collapse:collapse;width:100%}
 .p-watch{grid-column:1;grid-row:1}.p-news{grid-column:1;grid-row:2}.p-work{grid-column:2;grid-row:1/3}
 .scrbar{display:flex;gap:2px;flex:none}
 .scr{background:#000;color:#bbb;border:1px solid #444;font:inherit;font-size:11px;padding:0 9px;height:20px;cursor:pointer;letter-spacing:.5px}
-.scr:hover{border-color:var(--am);color:#fff}.scr.on{background:var(--am);border-color:var(--am);color:#000;font-weight:700}
+.navbtns{display:flex;gap:2px;flex:none}.scr.nav{width:24px;padding:0}
+/* the ticker button has a fixed width so nothing in the top bar moves when the security changes */
+.scr.sec{width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scr:disabled{color:#444;border-color:#222;cursor:default}
+.scr:hover:not(:disabled){border-color:var(--am);color:#fff}.scr.on{background:var(--am);border-color:var(--am);color:#000;font-weight:700}
 .tabs{display:flex;gap:0;border-bottom:1px solid var(--am);flex:none;padding:0 4px;align-items:flex-end;flex-wrap:wrap}
 .tab{background:none;border:0;border-bottom:2px solid transparent;color:#999;font:inherit;font-size:11px;padding:4px 10px 3px;cursor:pointer;letter-spacing:.5px}
 .tab:hover{color:#fff}.tab.on{color:var(--am);border-bottom-color:var(--am);font-weight:700}

@@ -128,6 +128,7 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | `↑` / `↓` | Command history (or move through the watchlist when it's focused) |
 | `TAB` | Complete the first suggestion |
 | `F1`–`F5` | Help · Markets · ETFs · Portfolio · Refresh |
+| `◀` `▶`, `Alt+←` `Alt+→`, browser buttons or trackpad swipe | Back / forward through screens, securities and tabs |
 
 ## Methodology
 
