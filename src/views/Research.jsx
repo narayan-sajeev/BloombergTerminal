@@ -5,7 +5,7 @@ import { cagr } from '../lib/analytics.js';
 import { fx, fsg, fpct, fbig, cls, dateLabel, frac } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { ECO } from '../lib/universe.js';
-import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync } from '../ui.jsx';
+import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync, usePan } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
 const NEEDS_SERVER = (what) => <Empty msg={`${what} needs the local data server. Run python3 terminal_server.py and open http://127.0.0.1:8765.`} />;
@@ -34,12 +34,14 @@ export function ECOView({ tick }) {
   }, [st.data]);
   const sel = sel0 && series && series[sel0] ? sel0 : (series && (ECO.find((e) => series[e.id]) || ECO[0]).id) || ECO[0].id;
   const def = ECO.find((e) => e.id === sel), cur = series && series[sel];
+  const nAll = cur ? cur.dates.length : 0, nWin = Math.min(nAll, def.id.startsWith('D') || def.id.startsWith('T') ? 2600 : 130);
+  const { pan, onPan } = usePan(nWin, nAll, sel);
   const draw = useCallback((ctx, W, H, hv) => {
     if (!cur) return;
-    const n = cur.dates.length, from = Math.max(0, n - (def.id.startsWith('D') || def.id.startsWith('T') ? 2600 : 130));
-    drawLines(ctx, W, H, hv, { x: cur.dates.slice(from), zero: def.tf !== 'level' || def.id === 'T10Y2Y', yFmt: (v) => fx(v, Math.abs(v) >= 100 ? 0 : 2) + (def.unit === '%' ? '%' : def.unit ? def.unit : ''),
-      title: `${def.name.toUpperCase()} · FRED ${def.id}`, series: [{ name: def.id, color: C.amber, v: cur.v.slice(from), width: 1.5 }] });
-  }, [cur, def]);
+    const end = nAll - pan, from = Math.max(0, end - nWin);
+    drawLines(ctx, W, H, hv, { x: cur.dates.slice(from, end), measure: def.unit === '%' || def.tf !== 'level' ? 'diff' : 'pct', diffFmt: (v) => fx(v, 2) + (def.unit === '%' ? ' pts' : def.unit || ''), zero: def.tf !== 'level' || def.id === 'T10Y2Y', yFmt: (v) => fx(v, Math.abs(v) >= 100 ? 0 : 2) + (def.unit === '%' ? '%' : def.unit ? def.unit : ''),
+      title: `${def.name.toUpperCase()} · FRED ${def.id}`, series: [{ name: def.id, color: C.amber, v: cur.v.slice(from, end), width: 1.5 }] });
+  }, [cur, def, pan, nAll, nWin]);
   if (!live) return NEEDS_SERVER('ECO');
   if (st.loading && !st.data) return <Loading what="ECONOMIC DATA FROM FRED" />;
   if (st.err) return <div className="empty"><span className="neg">FRED unavailable: {st.err}</span><br /><br /><button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button> <span className="mut">The server window shows the detailed error.</span></div>;
@@ -70,7 +72,7 @@ export function ECOView({ tick }) {
           </table>
           {Object.keys(st.data.errors || {}).length > 0 && <Note>Unavailable: {Object.keys(st.data.errors).join(', ')} <button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button></Note>}
         </div>
-        <Canvas draw={draw} />
+        <Canvas draw={draw} onPan={onPan} />
       </div>
       <Note>Source: FRED, Federal Reserve Bank of St. Louis. Year-over-year changes compare each release with the same month a year earlier. Daily series show 10 years; others show about 10 years of releases.</Note>
     </div>

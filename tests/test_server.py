@@ -464,3 +464,31 @@ class ETFAssets(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntradayHistory(unittest.TestCase):
+    def setUp(self):
+        self._yc, self._tb = ts.yahoo_chart, ts.to_bars
+        ts.CACHE.mem.clear() if hasattr(ts.CACHE, "mem") else None
+
+    def tearDown(self):
+        ts.yahoo_chart, ts.to_bars = self._yc, self._tb
+
+    def _run(self, hist, latest, sym):
+        ts.yahoo_chart = lambda s, rng, iv: rng
+        ts.to_bars = lambda res, intra=False: list(hist if res.endswith("d") and res != "1d" else latest)
+        return ts.intraday(sym, "1D")["bars"]
+
+    def test_merges_fresh_session_into_history(self):
+        b = lambda t, c: {"t": t, "o": c, "h": c, "l": c, "c": c, "v": 1}
+        hist = [b("2026-12-10 09:30", 1), b("2026-12-10 09:35", 2), b("2026-12-11 09:30", 3), b("2026-12-11 09:35", 4)]
+        latest = [b("2026-12-11 09:30", 30), b("2026-12-11 09:35", 40), b("2026-12-11 09:40", 50)]
+        bars = self._run(hist, latest, "MERGE")
+        self.assertEqual([x["c"] for x in bars], [1, 2, 30, 40, 50])
+
+    def test_drops_lone_placeholder_bar_before_the_open(self):
+        b = lambda t, c: {"t": t, "o": c, "h": c, "l": c, "c": c, "v": 1}
+        hist = [b("2026-12-10 09:30", 1), b("2026-12-10 09:35", 2)]
+        latest = [b("2026-12-11 09:30", 9)]
+        bars = self._run(hist, latest, "LONE")
+        self.assertEqual([x["t"][:10] for x in bars], ["2026-12-10", "2026-12-10"])

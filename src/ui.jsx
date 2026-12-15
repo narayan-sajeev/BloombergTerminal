@@ -3,9 +3,13 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from
 
 const MONO = '"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace';
 
-/** DPR-aware canvas that redraws on resize and on hover (crosshair). */
-export function Canvas({ draw, onClick, minH }) {
-  const wrap = useRef(null), cv = useRef(null), hv = useRef(null), raf = useRef(0);
+/**
+ * DPR-aware canvas that redraws on resize and on hover (crosshair).
+ * Click and drag: hv.drag = { x0, x1 } while the button is held, so charts can show the change
+ * between two points. Horizontal scrolling (trackpad, or Shift + mouse wheel) calls onPan(dx, width).
+ */
+export function Canvas({ draw, onClick, minH, onPan }) {
+  const wrap = useRef(null), cv = useRef(null), hv = useRef(null), raf = useRef(0), dragged = useRef(false);
   const [sz, setSz] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = wrap.current;
@@ -25,15 +29,82 @@ export function Canvas({ draw, onClick, minH }) {
     try { draw(ctx, sz.w, sz.h, hv.current); } catch (e) { console.error(e); }
   }, [draw, sz]);
   useEffect(() => { paint(); }, [paint]);
-  const move = (e) => { const r = cv.current.getBoundingClientRect(); hv.current = { x: e.clientX - r.left, y: e.clientY - r.top }; cancelAnimationFrame(raf.current); raf.current = requestAnimationFrame(paint); };
-  const leave = () => { hv.current = null; cancelAnimationFrame(raf.current); paint(); };
+  const paintRef = useRef(paint); paintRef.current = paint;
+  const repaint = () => { cancelAnimationFrame(raf.current); raf.current = requestAnimationFrame(() => paintRef.current()); };
+  const at = (e) => { const r = cv.current.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const move = (e) => { const p = at(e), d = hv.current && hv.current.drag; hv.current = d ? { ...p, drag: { ...d, x1: p.x } } : p; repaint(); };
+  const leave = () => { if (hv.current && hv.current.drag) return; hv.current = null; repaint(); };
+  const down = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const p = at(e); dragged.current = false;
+    hv.current = { ...p, drag: { x0: p.x, x1: p.x } };
+    const mv = (ev) => {
+      const q = at(ev), d = hv.current && hv.current.drag;
+      if (!d) return;
+      if (Math.abs(q.x - d.x0) > 3) dragged.current = true;
+      hv.current = { ...q, drag: { ...d, x1: q.x } }; repaint();
+    };
+    const up = (ev) => {
+      window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+      const q = at(ev), r = cv.current && cv.current.getBoundingClientRect();
+      const inside = r && q.x >= 0 && q.y >= 0 && q.x <= r.width && q.y <= r.height;
+      hv.current = inside ? q : null; repaint();
+    };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+    repaint();
+  };
+  // wheel needs a non-passive listener so a horizontal swipe pans the chart instead of
+  // triggering the browser's back/forward gesture
+  const panRef = useRef(onPan); panRef.current = onPan;
+  const wRef = useRef(sz.w); wRef.current = sz.w;
+  useEffect(() => {
+    const c = cv.current;
+    if (!c) return;
+    const wheel = (e) => {
+      if (!panRef.current) return;
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? wRef.current : 1;
+      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+      if (!dx) return;
+      e.preventDefault();
+      panRef.current(dx * k, wRef.current);
+    };
+    c.addEventListener('wheel', wheel, { passive: false });
+    return () => c.removeEventListener('wheel', wheel);
+  }, []);
   return (
     <div className="cvhost" style={minH ? { minHeight: minH } : null}>
       <div ref={wrap} className="cvwrap">
-        <canvas ref={cv} style={{ width: sz.w + 'px', height: sz.h + 'px' }} onMouseMove={move} onMouseLeave={leave} onClick={onClick && ((e) => onClick(e, hv.current))} />
+        <canvas ref={cv} style={{ width: sz.w + 'px', height: sz.h + 'px', cursor: 'crosshair' }} onMouseMove={move} onMouseLeave={leave} onMouseDown={down}
+          onClick={onClick && ((e) => { if (!dragged.current) onClick(e, hv.current); })} />
       </div>
     </div>
   );
+}
+
+/**
+ * Horizontal panning for a chart that shows `len` of `total` points ending at the latest one.
+ * Returns pan (points back from the latest), onPan for <Canvas>, and reset. A new resetKey
+ * (another security or period) jumps back to the latest data. perWidth: how many points one
+ * chart-width of scrolling moves (defaults to the window length).
+ */
+export function usePan(len, total, resetKey, perWidth = len) {
+  const [st, setSt] = useState({ key: resetKey, pan: 0 });
+  const f = useRef(0);
+  const max = Math.max(0, total - len);
+  const pan = st.key === resetKey ? Math.min(st.pan, max) : 0;
+  if (st.key !== resetKey) f.current = 0;
+  const lim = useRef({ len: perWidth, max, key: resetKey }); lim.current = { len: perWidth, max, key: resetKey };
+  const onPan = useCallback((dx, w) => {
+    const { len: L, max: M, key } = lim.current;
+    if (M <= 0 || w <= 0) return;
+    // scrolling right moves forward in time (toward the latest data)
+    f.current = Math.max(0, Math.min(M, f.current - (dx * L) / w));
+    const p = Math.round(f.current);
+    setSt((s) => (s.key === key && s.pan === p ? s : { key, pan: p }));
+  }, []);
+  const reset = useCallback(() => { f.current = 0; setSt({ key: lim.current.key, pan: 0 }); }, []);
+  return { pan, onPan: max > 0 ? onPan : undefined, reset };
 }
 
 export function Pane({ n, title, ctx, right, act, onFocus, sub, cls, children }) {

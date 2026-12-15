@@ -50,6 +50,82 @@ function polyline(ctx, xs, ys, color, width = 1.2, dash) {
   ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = 1;
 }
 
+// ---- click-and-drag measurement: everything outside the range is dimmed, the range edges get
+// date pills on the time axis, and a summary label sits in the clearest spot above or below the data.
+const fam = (ctx) => ctx.font.replace(/^.*?\d+px\s*/, '');
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+/** Darken the plot outside [a, b] and mark the two edges. */
+function dimOutside(ctx, a, b, x, y, w, h) {
+  ctx.fillStyle = 'rgba(0,0,0,.6)';
+  if (a > x) ctx.fillRect(x, y, a - x, h);
+  if (b < x + w) ctx.fillRect(b, y, x + w - b, h);
+  ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.beginPath();
+  for (const e of [a, b]) { ctx.moveTo(Math.round(e) + 0.5, y); ctx.lineTo(Math.round(e) + 0.5, y + h); }
+  ctx.stroke();
+}
+/** Small filled label on the time axis at x (covers the tick label underneath). */
+function axisPill(ctx, x, y, text, lo, hi) {
+  const w = ctx.measureText(text).width + 12, bx = clamp(x - w / 2, lo, hi - w);
+  ctx.fillStyle = '#000'; ctx.fillRect(bx - 2, y - 9, w + 4, 18);
+  ctx.fillStyle = '#2a2a2a'; rrect(ctx, bx, y - 8, w, 16, 3); ctx.fill();
+  ctx.fillStyle = '#ddd'; ctx.textAlign = 'center'; ctx.fillText(text, bx + w / 2, y);
+}
+/** Dot with a black ring, so it reads on top of a line or candle. */
+function dot(ctx, x, y, col, r = 3.5) {
+  ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fillStyle = '#000'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+}
+/** Dashed level line at the start value across the range, and a solid arrow from that level to the end value. */
+function deltaArrow(ctx, xa, xb, ya, yb, col) {
+  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.setLineDash([2, 3]); ctx.beginPath();
+  ctx.moveTo(xa, Math.round(ya) + 0.5); ctx.lineTo(xb, Math.round(ya) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+  if (Math.abs(yb - ya) < 6) return;
+  const dir = yb < ya ? -1 : 1, x = Math.round(xb) + 0.5;
+  ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, ya); ctx.lineTo(x, yb - dir * 4); ctx.stroke(); ctx.lineWidth = 1;
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, yb); ctx.lineTo(x - 4, yb - dir * 6); ctx.lineTo(x + 4, yb - dir * 6); ctx.closePath(); ctx.fill();
+}
+/**
+ * Summary label: rows of [text, color, big?]. Centred over the range and placed in whichever band
+ * (top or bottom of the plot) the data inside the range leaves free.
+ */
+function summary(ctx, rows, cx, top, bottom, lo, hi, dataTop, dataBot, accent) {
+  const f = fam(ctx), big = 'bold 13px ' + f, small = '11px ' + f;
+  let w = 0;
+  for (const [t, , b] of rows) { ctx.font = b ? big : small; w = Math.max(w, ctx.measureText(t).width); }
+  w += 20;
+  const h = rows.reduce((a, r) => a + (r[2] ? 19 : 15), 0) + 10;
+  const roomTop = dataTop - top, roomBot = bottom - dataBot;
+  const y = roomTop >= h + 10 || roomTop >= roomBot ? top + 6 : bottom - h - 6;
+  const x = clamp(cx - w / 2, lo + 4, hi - w - 4);
+  ctx.fillStyle = 'rgba(8,8,8,.94)'; rrect(ctx, x, y, w, h, 4); ctx.fill();
+  ctx.strokeStyle = accent; ctx.globalAlpha = 0.7; rrect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 4); ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.fillStyle = accent; ctx.fillRect(x + 1, y + 4, 2, h - 8);
+  let yy = y + 5; ctx.textAlign = 'left';
+  for (const [t, col, b] of rows) { const lh = b ? 19 : 15; ctx.font = b ? big : small; ctx.fillStyle = col; ctx.fillText(t, x + 11, yy + lh / 2 + 1); yy += lh; }
+  ctx.font = small;
+}
+
+/** "91 days" / "2.3 years" between two date labels (YYYY-MM-DD…), or '' if they aren't dates. */
+function spanText(t0, t1) {
+  const a = Date.parse(String(t0).slice(0, 10)), b = Date.parse(String(t1).slice(0, 10));
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return '';
+  const d = Math.round((b - a) / 864e5);
+  return d >= 730 ? `${(d / 365.25).toFixed(1)} years` : `${d} day${d === 1 ? '' : 's'}`;
+}
+/** Annualized rate for a ratio over a span of days (only for spans of a year or more). */
+function annText(ratio, t0, t1) {
+  const d = (Date.parse(String(t1).slice(0, 10)) - Date.parse(String(t0).slice(0, 10))) / 864e5;
+  return d >= 365 && ratio > 0 ? `  ${fpct((ratio ** (365.25 / d) - 1) * 100)}/yr` : '';
+}
+/** The drag in progress, as ordered pixel positions, or null when there's no real drag. */
+function dragOf(hv) {
+  const d = hv && hv.drag;
+  return d && Math.abs(d.x1 - d.x0) > 3 ? [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)] : null;
+}
+
 /** Date label for an x-axis tick. */
 export function xLabel(t, span) {
   if (t.length > 10) return span === '5D' ? `${t.slice(5, 7)}/${t.slice(8, 10)} ${t.slice(11)}` : t.slice(11);
@@ -155,6 +231,35 @@ export function drawPrice(ctx, W, H, hv, D, o) {
   hline(ctx, padL, W - padR, ly, 'rgba(255,153,0,.5)', [3, 3]);
   priceTag(ctx, W - padR + 1, ly, padR - 2, fx(last, dp), last >= prevC ? C.up : C.dn, '#000');
 
+  // click and drag: change between two bars
+  const dr = dragOf(hv);
+  if (dr) {
+    const ix = (x) => clamp(Math.floor((x - padL) / step), 0, n - 1), i0 = ix(dr[0]), i1 = ix(dr[1]);
+    const b0 = bars[i0], b1 = bars[i1], ch = b1.c - b0.c, pct = (b1.c / b0.c - 1) * 100, up = ch >= 0, col = up ? C.up : C.dn;
+    const xa = X(i0), xb = X(i1), ya = Y(b0.c), yb = Y(b1.c);
+    let hi = -Infinity, lo = Infinity;
+    for (let k = i0; k <= i1; k++) { hi = Math.max(hi, bars[k].h); lo = Math.min(lo, bars[k].l); }
+    dimOutside(ctx, xa, xb, padL + 1, padT + 1, pw - 1, tot - 1);
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, pw, pH); ctx.clip();
+    if (style !== 'CANDLE') polyline(ctx, xs.slice(i0, i1 + 1), bars.slice(i0, i1 + 1).map((b) => Y(b.c)), col, 2);
+    deltaArrow(ctx, xa, xb, ya, yb, col);
+    dot(ctx, xa, ya, '#fff'); dot(ctx, xb, yb, col);
+    ctx.restore();
+    priceTag(ctx, W - padR + 1, ya, padR - 2, fx(b0.c, dp), '#2a2a2a', '#ddd');
+    priceTag(ctx, W - padR + 1, yb, padR - 2, fx(b1.c, dp), col, '#000');
+    const lab = (t) => (D.intra ? (D.tf === '1D' ? t.slice(11) : `${t.slice(5, 10)} ${t.slice(11)}`) : t);
+    axisPill(ctx, xa, H - axB / 2, lab(b0.t), padL, W - padR); axisPill(ctx, xb, H - axB / 2, lab(b1.t), padL, W - padR);
+    const mins = (t) => +t.slice(11, 13) * 60 + +t.slice(14, 16), same = b0.t.slice(0, 10) === b1.t.slice(0, 10);
+    const dm = D.intra && same ? mins(b1.t) - mins(b0.t) : 0;
+    const span = D.intra ? (same ? `${dm >= 60 ? Math.floor(dm / 60) + 'h ' : ''}${dm % 60 ? (dm % 60) + 'm' : ''}`.trim() || '0m' : `${i1 - i0} bars`) : `${spanText(b0.t, b1.t)} · ${i1 - i0} trading days`;
+    summary(ctx, [
+      [`${up ? '+' : ''}${fx(ch, dp)}   ${fpct(pct)}`, col, true],
+      [span + annText(b1.c / b0.c, b0.t, b1.t).replace('  ', ' · '), '#bbb'],
+      [`High ${fx(hi, dp)} · Low ${fx(lo, dp)}`, '#777'],
+    ], (xa + xb) / 2, padT, padT + pH, padL, W - padR, Y(hi), Y(lo), col);
+    return;
+  }
+
   // crosshair
   if (hv && hv.x >= padL && hv.x <= W - padR && hv.y >= padT && hv.y <= padT + tot) {
     const i = clamp(Math.floor((hv.x - padL) / step), 0, n - 1), b = bars[i], x = Math.round(X(i)) + 0.5;
@@ -242,6 +347,45 @@ export function drawLines(ctx, W, H, hv, cfg0) {
     let lx = padL + 6; ctx.textAlign = 'left';
     for (const s of cfg.series) { ctx.fillStyle = s.color; ctx.fillRect(lx, 7, 8, 8); ctx.fillText(s.name, lx + 12, 11); lx += ctx.measureText(s.name).width + 26; }
     if (cfg.title) { ctx.fillStyle = C.gray; ctx.fillText(cfg.title, lx + 4, 11); }
+  }
+  const near = (px) => { let i = 0, bd = Infinity; for (let k = 0; k < n; k++) { const d = Math.abs(xs[k] - px); if (d < bd) { bd = d; i = k; } } return i; };
+  const dr = dragOf(hv);
+  if (dr) {
+    // click and drag: change in every series between two points (percent for levels, difference for
+    // series drawn around zero such as returns or spreads)
+    const i0 = near(dr[0]), i1 = near(dr[1]), yF0 = cfg0.yFmt || ((v) => fx(v, 2));
+    const mode = cfg0.measure || (cfg0.zero ? 'diff' : 'pct'), lab = (i) => (cfg.hoverX ? cfg.hoverX(i) : nx ? String(cfg.x[i]) : String(cfg.x[i]).slice(0, 10));
+    const rows = cfg0.series.map((s, k) => {
+      const a = s.v[i0], b = s.v[i1];
+      if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+      const r = mode === 'pct' && a > 0 ? b / a : null, up = b >= a;
+      const chg = r != null ? fpct((r - 1) * 100) : (up ? '+' : '') + (cfg0.diffFmt || yF0)(b - a);
+      const ann = r != null && !nx ? annText(r, cfg.x[i0], cfg.x[i1]).trim() : '';
+      return { k, up, name: s.name, col: s.color, a, b, chg, ann };
+    }).filter(Boolean);
+    const one = rows.length === 1 ? rows[0] : null, acc = one ? (one.up ? C.up : C.dn) : C.amber;
+    const xa = xs[i0], xb = xs[i1];
+    dimOutside(ctx, xa, xb, padL + 1, padT + 1, pw - 1, ph - 1);
+    let dTop = Infinity, dBot = -Infinity;
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, pw, ph); ctx.clip();
+    for (const r of rows) {
+      const sv = cfg.series[r.k].v, ys = sv.slice(i0, i1 + 1).map((v) => (v == null ? null : Y(v)));
+      for (const y of ys) if (y != null) { dTop = Math.min(dTop, y); dBot = Math.max(dBot, y); }
+      polyline(ctx, xs.slice(i0, i1 + 1), ys, r.col, (cfg.series[r.k].width || 1.3) + 0.9);
+      if (one) deltaArrow(ctx, xa, xb, Y(sv[i0]), Y(sv[i1]), acc);
+      dot(ctx, xa, Y(sv[i0]), one ? '#fff' : r.col, 3); dot(ctx, xb, Y(sv[i1]), one ? acc : r.col, 3);
+    }
+    ctx.restore();
+    axisPill(ctx, xa, H - axB / 2, lab(i0), padL, W - padR); axisPill(ctx, xb, H - axB / 2, lab(i1), padL, W - padR);
+    const sp = nx ? '' : spanText(cfg.x[i0], cfg.x[i1]);
+    const out = one
+      ? [[`${one.chg}`, acc, true], [`${yF0(one.a)} → ${yF0(one.b)}`, '#bbb'], [[sp, one.ann].filter(Boolean).join(' · '), '#777']]
+      : [...(sp ? [[sp, '#777']] : []), ...rows.map((r) => {
+        const w = Math.max(...rows.map((q) => q.name.length));
+        return [`${r.name.padEnd(w)}  ${r.chg.padStart(9)}${r.ann ? '  ' + r.ann : ''}`, r.col];
+      })];
+    summary(ctx, out.filter((r) => r[0]), (xa + xb) / 2, padT, padT + ph, padL, W - padR, dTop, dBot, acc);
+    return;
   }
   if (hv && hv.x >= padL && hv.x <= W - padR && hv.y >= padT && hv.y <= padT + ph) {
     let i = 0, bd = Infinity;

@@ -4,20 +4,31 @@ import { getBars, getMeta, quote, dps, isLive, isSimSym, api, S, windowStart, si
 import { sma, bollinger, rsi, macd, alignCloses, simpleReturns, std, mean, pearson, beta, maxDrawdown } from '../lib/analytics.js';
 import { fx, fsg, fpct, cls } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
-import { Canvas, Head, Seg, Empty } from '../ui.jsx';
+import { Canvas, Head, Seg, Empty, usePan } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
 /** Indicators are computed on the full history, then sliced to the window, so the first bars aren't warm-up artefacts. */
-function dailySeries(sym, tf) {
-  const all = getBars(sym), c = all.map((b) => b.c), st = windowStart(all, tf);
+function dailySeries(sym, tf, pan = 0) {
+  const all0 = getBars(sym), len = all0.length - windowStart(all0, tf), end = Math.max(len, all0.length - pan);
+  // indicators see everything up to the window's end, so a panned window is computed the same way
+  const all = all0.slice(0, end), c = all.map((b) => b.c), st = end - len;
   const s50 = sma(c, 50), s200 = sma(c, 200), bb = bollinger(c, 20, 2), r = rsi(c, 14), m = macd(c);
   const cut = (a) => a.slice(st);
   return { bars: all.slice(st), prevClose: st > 0 ? all[st - 1].c : null,
     ind: { s50: cut(s50), s200: cut(s200), bb: { up: cut(bb.up), mid: cut(bb.mid), lo: cut(bb.lo) }, rsi: cut(r), macd: { line: cut(m.line), signal: cut(m.signal), hist: cut(m.hist) } } };
 }
-function intraSeries(bars) {
-  const c = bars.map((b) => b.c), r = rsi(c, 14), m = macd(c), bb = bollinger(c, 20, 2);
-  return { bars, ind: { s50: null, s200: null, bb, rsi: r, macd: m } };
+/** Intraday bars from..to (indexes into all). Indicators use the bars before the window too. */
+function intraSeries(all, from = 0, to = all.length) {
+  const bars = all.slice(0, to), c = bars.map((b) => b.c), r = rsi(c, 14), m = macd(c), bb = bollinger(c, 20, 2);
+  const cut = (a) => a.slice(from);
+  return { bars: bars.slice(from), prevClose: from > 0 ? all[from - 1].c : null,
+    ind: { s50: null, s200: null, bb: { up: cut(bb.up), mid: cut(bb.mid), lo: cut(bb.lo) }, rsi: cut(r), macd: { line: cut(m.line), signal: cut(m.signal), hist: cut(m.hist) } } };
+}
+/** Index of the first bar of each session (calendar date) in a list of intraday bars. */
+function sessionStarts(bars) {
+  const out = [];
+  bars.forEach((b, i) => { if (!i || b.t.slice(0, 10) !== bars[i - 1].t.slice(0, 10)) out.push(i); });
+  return out;
 }
 
 export function GPView({ syms, tf, onTf, tick, opt, setOpt }) {
@@ -34,13 +45,25 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
     api(`/api/intraday?sym=${encodeURIComponent(sym)}&tf=${tf}`).then((j) => on && setIb({ key: sym + tf, bars: j.bars || [] })).catch((e) => on && setIe(e.message));
     return () => { on = false; };
   }, [sym, tf, bucket, liveIntra]);
+  // scroll sideways to move the window back in time: by bars on daily charts (periods shorter
+  // than MAX), by whole sessions on live 1D/5D charts (the server keeps about 60 sessions)
+  const ibOk = liveIntra && ib && ib.key === sym + tf && ib.bars.length > 1;
+  const starts = useMemo(() => (ibOk ? sessionStarts(ib.bars) : []), [ibOk, ib]); // eslint-disable-line react-hooks/exhaustive-deps
+  let nAll = 0, nWin = 0;
+  if (intra) { if (ibOk) { nAll = starts.length; nWin = Math.min(nAll, tf === '1D' ? 1 : 5); } }
+  else { nAll = getBars(sym).length; nWin = nAll ? nAll - windowStart(getBars(sym), tf) : 0; }
+  // one chart-width of scrolling moves a whole window, except 1D where it moves three sessions
+  const { pan, onPan, reset } = usePan(nWin, nAll, sym + '|' + tf, intra && tf === '1D' ? 3 : nWin);
   const D = useMemo(() => {
     let d;
-    if (liveIntra) { if (!ib || ib.key !== sym + tf || ib.bars.length < 2) return null; d = intraSeries(ib.bars); }
-    else if (intra) d = intraSeries(simIntradaySeries(sym, tf));
-    else d = dailySeries(sym, tf);
+    if (liveIntra) {
+      if (!ibOk) return null;
+      const e = Math.max(nWin, starts.length - pan), st = e - nWin;
+      d = intraSeries(ib.bars, starts[st], e < starts.length ? starts[e] : ib.bars.length);
+    } else if (intra) d = intraSeries(simIntradaySeries(sym, tf));
+    else d = dailySeries(sym, tf, pan);
     return { ...d, dp: dps(sym), tf, intra };
-  }, [sym, tf, tick, ib, liveIntra]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin]); // eslint-disable-line react-hooks/exhaustive-deps
   const draw = useCallback((ctx, W, H, hv) => {
     if (D) drawPrice(ctx, W, H, hv, D, { ...opt, sma: opt.sma && !intra });
     else { ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText(ie ? 'INTRADAY UNAVAILABLE: ' + ie : 'LOADING INTRADAY…', 12, 16); }
@@ -62,9 +85,11 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         <Seg opts={['VOL', 'RSI', 'MACD', 'NONE']} val={opt.lower} set={(v) => tog('lower', v)} title="Lower panel" />
       </>}>
         <span className={cls(pr)} title="Return over the chart's period">{fpct(pr)}</span>
+        {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
+        {pan === 0 && <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>}
       </Head>
-      <Canvas draw={draw} />
+      <Canvas draw={draw} onPan={onPan} />
     </div>
   );
 }

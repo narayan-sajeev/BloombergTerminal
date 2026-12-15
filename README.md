@@ -129,6 +129,8 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | `TAB` | Complete the first suggestion |
 | `F1`–`F5` | Help · Markets · ETFs · Portfolio · Refresh |
 | `◀` `▶`, `Alt+←` `Alt+→`, browser buttons or trackpad swipe | Back / forward through screens, securities and tabs |
+| Click and drag on a chart | Measure the change between two points: the range is highlighted and a label shows the change, % change (annualized over a year or more), and high/low on price charts |
+| Scroll sideways on a chart (trackpad, or Shift + wheel) | Move the price chart or an Economy chart back and forward in time (1D/5D: by session, about 60 sessions back); `LATEST ▶▶` jumps back |
 
 ## Methodology
 

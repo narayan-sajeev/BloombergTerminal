@@ -390,20 +390,36 @@ def quotes(syms):
     return {"quotes": out, "errors": errors}
 
 
+INTRA_DAYS = 60  # Yahoo keeps 5- and 30-minute bars for about the last 60 days
+
+
 def intraday(sym, tf):
+    """Intraday bars for the last ~60 sessions (5-minute for 1D, 30-minute for 5D), so the chart can
+    scroll back session by session. The long history is cached for 15 minutes and topped up with a
+    fresh fetch of the latest session every minute."""
+    iv = "30m" if tf == "5D" else "5m"
+
+    def hist():
+        return to_bars(yahoo_chart(sym, f"{INTRA_DAYS}d", iv), True)
+
     def load():
-        if tf == "5D":
-            bars = to_bars(yahoo_chart(sym, "5d", "30m"), True)
+        old = CACHE.get(("intrahist", sym, iv), 900, hist, disk=False)
+        try:
+            new = to_bars(yahoo_chart(sym, "1d", iv), True)
+        except (NotFound, Upstream):
+            new = []
+        if new:
+            day = new[0]["t"][:10]
+            bars = [b for b in old if b["t"][:10] < day] + new
         else:
-            bars = to_bars(yahoo_chart(sym, "1d", "5m"), True)
-            if len(bars) < 2:  # before the open: show the last full session
-                bars = to_bars(yahoo_chart(sym, "5d", "5m"), True)
-                if bars:
-                    d = bars[-1]["t"][:10]
-                    bars = [b for b in bars if b["t"].startswith(d)]
-        if not bars:
+            bars = list(old)
+        # before the open the newest "session" can be a lone placeholder bar: drop it
+        if len(bars) > 1 and sum(1 for b in bars if b["t"][:10] == bars[-1]["t"][:10]) < 2:
+            day = bars[-1]["t"][:10]
+            bars = [b for b in bars if b["t"][:10] != day]
+        if len(bars) < 2:
             raise NotFound(f"No intraday data for {sym}")
-        return {"sym": sym, "tf": tf, "bars": bars}
+        return {"sym": sym, "tf": tf, "interval": iv, "bars": bars}
     return CACHE.get(("intra", sym, tf), 60, load, disk=False)
 
 
