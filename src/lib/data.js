@@ -76,8 +76,8 @@ export function inferType(sym) {
 }
 // Simulation parameters by type and ETF category: [price range lo, hi, vol, beta, drift]
 const SIM_BY_TYPE = { FX: [0.6, 1.6, 0.08, 0.05, 0], INDEX: [2000, 40000, 0.18, 0.8, 0.07], FUT: [3, 3000, 0.3, 0.3, 0.02], CRYPTO: [0.2, 500, 0.75, 1.5, 0.15] };
-const SIM_BY_CAT = { 'FIXED INCOME': [0.06, 0.05, 0.035], COMMODITIES: [0.22, 0.2, 0.04], CURRENCIES: [0.08, -0.05, 0], CRYPTO: [0.55, 1.4, 0.3],
-  INTERNATIONAL: [0.17, 0.75, 0.06], SECTORS: [0.21, 1, 0.09], 'FACTOR & THEME': [0.2, 1.05, 0.09], 'US EQUITY': [0.18, 1, 0.1] };
+const SIM_BY_CAT = { BONDS: [0.06, 0.05, 0.035], COMMODITIES: [0.16, 0.1, 0.05], CRYPTO: [0.55, 1.4, 0.3],
+  INTERNATIONAL: [0.17, 0.75, 0.06], SECTORS: [0.21, 1, 0.09], 'U.S. STOCKS': [0.18, 1, 0.1] };
 
 function baseMeta(sym) {
   const r = REF[sym], u = uniEntry(sym);
@@ -90,7 +90,7 @@ function baseMeta(sym) {
   const h = rng('META:' + sym), type = inferType(sym);
   if (type !== 'EQUITY') {
     const e = ETF_INFO[sym], [lo, hi, v0, b0, mu0] = SIM_BY_TYPE[type] || [20, 400, 0.18, 1, 0.07];
-    const [vol, beta, mu] = e ? SIM_BY_CAT[e.cat] : [v0, b0, mu0];
+    const [vol, beta, mu] = e ? SIM_BY_CAT[e.group] : [v0, b0, mu0];
     return { sym, name: e ? `${sym} · ${e.what}` : MON_NAMES[sym] || sym, type, px: +(lo * Math.pow(hi / lo, h())).toFixed(4), vol: vol * (0.85 + 0.3 * h()), beta,
       sector: null, known: false, synthetic: true, avgVol: type === 'ETF' ? 5e6 : 0, mcap: null, mu };
   }

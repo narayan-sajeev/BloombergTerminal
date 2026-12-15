@@ -8,13 +8,13 @@ import { BENCH, MODEL } from '../lib/universe.js';
 import { Canvas, Head, Note, Empty, Bar } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 import { getProfile } from '../lib/funds.js';
-import { ETF_INFO, CAT_ASSET } from '../lib/universe.js';
+import { ETF_INFO } from '../lib/universe.js';
 import { gicsName } from './Funds.jsx';
 
 /** Asset class of a holding: ETF category, else the instrument type. */
 const assetClass = (sym) => {
   const t = getMeta(sym).type, e = ETF_INFO[sym], p = getProfile(sym), f = p && p.fund;
-  if (e) return CAT_ASSET[e.cat];
+  if (e) return e.asset;
   if (f && f.assets) { const a = f.assets; if ((a.bond || 0) > 0.6) return 'Fixed income'; if ((a.stock || 0) > 0.6) return 'Equity (fund)'; }
   return { EQUITY: 'U.S. equity', ETF: 'Funds (other)', FX: 'Currencies', FUT: 'Commodities', CRYPTO: 'Crypto', INDEX: 'Index' }[t] || t;
 };

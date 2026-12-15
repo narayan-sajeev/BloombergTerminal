@@ -3,11 +3,11 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { S, isLive, getMeta, quote, dps, riskFree, getBars, ensureFin } from '../lib/data.js';
 import { RVView } from './Market.jsx';
-import { ensureQX, ensureLong, ensureMax, ensureProfiles, ensureProfile, fundFacts, largestETFs, totalReturnSeries, weeklySeries, getProfile } from '../lib/funds.js';
+import { ensureQX, ensureLong, ensureMax, ensureProfiles, ensureProfile, fundFacts, themesBySize, totalReturnSeries, weeklySeries, getProfile } from '../lib/funds.js';
 import { trailingReturns, monthlyReturns, riskStats, yearlyReturns, rebase, rollingReturns, drawdowns, holdingsOverlap, yearsBetween, idxAtOrBefore, pearson } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, cls, dateLabel } from '../lib/format.js';
 import { drawLines, drawBars, drawScatter, C } from '../lib/charts.js';
-import { ETF_CATS, ETF_INFO, ETF_ALL, BENCH, SECTOR_PROFILE } from '../lib/universe.js';
+import { THEME_GROUPS, ETF_INFO, ETF_ALL, BENCH, SECTOR_PROFILE } from '../lib/universe.js';
 import { Canvas, Head, Seg, Note, Empty, Loading, Bar, heat, KV, useAsync } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -17,17 +17,18 @@ const pct1 = (x) => fracSg(x, 1);
 const yr = (iso) => (iso ? iso.slice(0, 4) : '—');
 const annOr = (t) => (t ? (t.ann ?? t.ret) : null);
 
-// ---------------------------------------------------------------- ETF screener
-export const ETF_TABS = ['LARGEST', ...ETF_CATS.map((c) => c.k)];
-const CAT_WORDS = { BOND: 'FIXED INCOME', BONDS: 'FIXED INCOME', FIXED: 'FIXED INCOME', INCOME: 'FIXED INCOME', INTL: 'INTERNATIONAL', INTERNATIONAL: 'INTERNATIONAL',
-  SECTOR: 'SECTORS', SECTORS: 'SECTORS', FACTOR: 'FACTOR & THEME', THEME: 'FACTOR & THEME', THEMATIC: 'FACTOR & THEME', COMMODITY: 'COMMODITIES', COMMODITIES: 'COMMODITIES',
-  CMDTY: 'COMMODITIES', FX: 'CURRENCIES', US: 'US EQUITY', EQUITY: 'US EQUITY', CURRENCY: 'CURRENCIES', CURRENCIES: 'CURRENCIES', CRYPTO: 'CRYPTO', BROAD: 'US EQUITY', USEQ: 'US EQUITY', DOMESTIC: 'US EQUITY',
-  LARGEST: 'LARGEST', TOP: 'LARGEST', AUM: 'LARGEST' };
-export const etfTabFromWords = (words) => { for (const w of words) if (CAT_WORDS[w]) return CAT_WORDS[w]; return null; };
+// ---------------------------------------------------------------- ETF screen (one row per theme)
+export const ETF_TABS = ['ALL', ...THEME_GROUPS.map((g) => g.k)];
+const TAB_WORDS = { BOND: 'BONDS', BONDS: 'BONDS', FIXED: 'BONDS', INCOME: 'BONDS', INTL: 'INTERNATIONAL', INTERNATIONAL: 'INTERNATIONAL', WORLD: 'INTERNATIONAL',
+  SECTOR: 'SECTORS', SECTORS: 'SECTORS', US: 'U.S. STOCKS', STOCKS: 'U.S. STOCKS', EQUITY: 'U.S. STOCKS', DOMESTIC: 'U.S. STOCKS',
+  GOLD: 'COMMODITIES', COMMODITY: 'COMMODITIES', COMMODITIES: 'COMMODITIES', CMDTY: 'COMMODITIES', CRYPTO: 'CRYPTO', BITCOIN: 'CRYPTO',
+  ALL: 'ALL', THEMES: 'ALL', LARGEST: 'ALL', TOP: 'ALL' };
+export const etfTabFromWords = (words) => { for (const w of words) if (TAB_WORDS[w]) return TAB_WORDS[w]; return null; };
 
 const COLS = [
-  ['aum', 'AUM', (v) => (v == null ? '—' : '$' + fbig(v, 1)), -1, 'Assets under management'],
-  ['er', 'EXP RATIO', (v, r) => (v == null ? '—' : (v * 100).toFixed(2) + '%' + (r.erApprox ? '*' : '')), 1, 'Net expense ratio (* = built-in approximation)'],
+  ['tsize', 'THEME ASSETS', (v) => (v == null ? '' : '$' + fbig(v, 0)), -1, 'Total assets of every fund in this theme; themes are ranked by this'],
+  ['aum', 'FUND AUM', (v, r) => (v == null ? '—' : '$' + fbig(v, 1) + (r.aumFundLevel ? '†' : '')), -1, "Assets of the ETF itself (ETF Database; otherwise Yahoo, where † marks Vanguard's whole-fund figure)"],
+  ['er', 'EXP RATIO', (v) => (v == null ? '—' : (v * 100).toFixed(2) + '%'), 1, 'Net expense ratio'],
   ['yld', 'YIELD', (v) => frac(v, 2), -1, 'Trailing 12-month distribution yield'],
   ['first', 'SINCE', (v) => yr(v), 1, 'Inception (first trade date)'],
   ['r1d', '1D', (v) => fracSg(v, 2), -1, null, true],
@@ -51,62 +52,86 @@ function fundRow(sym, benchM, rf) {
     si: annOr(tr.SI), vol: st && m.length >= 36 ? st.vol : null, sharpe: st && m.length >= 36 ? st.sharpe : null, beta: st && m.length >= 36 ? st.beta : null, mdd, pts, m };
 }
 
+/** Charts and the quilt use at most this many themes, the largest first. */
+const CHART_MAX = 15;
+
 export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
-  const [tab, setTab] = useState(tab0 || 'LARGEST'), [mode, setMode] = useState('TABLE'), [sort, setSort] = useState(null), [sel, setSel] = useState([]);
-  const [per, setPer] = useState('3Y');
-  useEffect(() => { if (tab0) setTab(tab0); }, [tab0]);
+  const valid = (t) => (ETF_TABS.includes(t) ? t : 'ALL');
+  const [tab, setTab] = useState(valid(tab0)), [mode, setMode] = useState('TABLE'), [sort, setSort] = useState(null), [sel, setSel] = useState([]);
+  const [per, setPer] = useState('3Y'), [open, setOpen] = useState([]), [, force] = useState(0);
+  useEffect(() => { if (tab0) setTab(valid(tab0)); }, [tab0]); // eslint-disable-line react-hooks/exhaustive-deps
   const st = useAsync(async () => {
     await ensureQX(ETF_ALL);
-    const syms = tab === 'LARGEST' ? largestETFs(15).syms : ETF_CATS.find((c) => c.k === tab).etfs.map((e) => e[0]);
-    const bad = await ensureLong([...syms, BENCH]);
-    return { syms, bad };
+    const themes = themesBySize().filter((t) => tab === 'ALL' || t.group === tab);
+    const bad = await ensureLong([...themes.map((t) => t.rep), BENCH]);
+    return { themes, bad };
   }, [tab]);
+  // alternatives load when a theme is expanded
+  useEffect(() => {
+    const syms = (st.data ? st.data.themes : []).filter((t) => open.includes(t.name)).flatMap((t) => t.members);
+    if (syms.length) ensureLong(syms).then(() => force((x) => x + 1));
+  }, [open.join('|'), st.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const rf = riskFree();
-  const rows = useMemo(() => {
-    if (!st.data) return [];
-    const bm = weeklySeries(BENCH) ? monthlyReturns(weeklySeries(BENCH)).slice(-36) : null;
-    return st.data.syms.map((s) => fundRow(s, bm, rf));
-  }, [st.data, Math.floor(tick / 10)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bm = useMemo(() => (weeklySeries(BENCH) ? monthlyReturns(weeklySeries(BENCH)).slice(-36) : null), [st.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => (st.data ? st.data.themes.map((t) => ({ ...fundRow(t.rep, bm, rf), theme: t.name, group: t.group, tsize: t.total, members: t.members })) : []),
+    [st.data, Math.floor(tick / 10)]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const [k, d] = sort;
     return [...rows].sort((a, b) => { const x = a[k], y = b[k]; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
   }, [rows, sort]);
   const toggle = (s) => setSel((x) => (x.includes(s) ? x.filter((y) => y !== s) : [...x, s].slice(-6)));
-  const cat = ETF_CATS.find((c) => c.k === tab), lg = tab === 'LARGEST' ? largestETFs(15) : null;
-  EXP.view = () => ({ name: 'ETF_' + tab.replace(/\W+/g, '_'), header: ['ticker', 'name', ...COLS.map((c) => c[1])], rows: rows.map((r) => [r.sym, r.name, ...COLS.map((c) => r[c[0]])]) });
+  const flip = (name) => setOpen((x) => (x.includes(name) ? x.filter((y) => y !== name) : [...x, name]));
+  const chartRows = rows.slice(0, CHART_MAX);
+  EXP.view = () => ({ name: 'ETF_THEMES_' + tab.replace(/\W+/g, '_'), header: ['theme', 'fund', 'name', ...COLS.map((c) => c[1])], rows: rows.map((r) => [r.theme, r.sym, r.name, ...COLS.map((c) => r[c[0]])]) });
 
+  const cells = (r) => COLS.map(([k, , f, , , isRet]) => <td key={k} className={isRet ? cls(r[k]) : k === 'tsize' ? 'dim' : ''} style={isRet && r[k] != null ? { background: heat(r[k] / (k === 'r1d' ? 0.03 : k === 'r1m' ? 0.1 : 0.3)) } : null}>{f(r[k], r)}</td>);
+  const check = (sym) => <td className="l" title="Select to compare" onClick={(e) => { e.stopPropagation(); toggle(sym); }}>{sel.includes(sym) ? '■' : '□'}</td>;
   let body;
   if (st.loading) body = <Loading what="FUND DATA (one-time download of full histories)" />;
   else if (st.err) body = <Empty msg={'Could not load funds: ' + st.err} />;
   else if (mode === 'TABLE') body = (
     <table className="t">
-      <thead><tr><th className="l" title="Tick funds to compare">✓</th><th className="l">TICKER</th><th className="l">FUND</th>{COLS.map(([k, l, , d, tip]) => (
-        <th key={k} className="click" title={(tip || '') + ' · click to sort'} onClick={() => setSort((s) => (s && s[0] === k ? [k, -s[1]] : [k, d || -1]))}>{l}{sort && sort[0] === k ? (sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>))}</tr></thead>
-      <tbody>{sorted.map((r) => (
-        <tr key={r.sym} className={'click' + (sel.includes(r.sym) ? ' sel' : '')} onClick={() => onPick(r.sym, 'DES')}>
-          <td className="l" onClick={(e) => { e.stopPropagation(); toggle(r.sym); }}>{sel.includes(r.sym) ? '■' : '□'}</td>
-          <td className="l amb">{r.sym}</td><td className="l dim ell" style={{ maxWidth: 200 }} title={r.name}>{r.what || r.name}{r.missing ? <span className="neg"> NO DATA</span> : ''}</td>
-          {COLS.map(([k, , f, , , isRet]) => <td key={k} className={isRet ? cls(r[k]) : ''} style={isRet && r[k] != null ? { background: heat(r[k] / (k === 'r1d' ? 0.03 : k === 'r1m' ? 0.1 : 0.3)) } : null}>{f(r[k], r)}</td>)}
-        </tr>
-      ))}</tbody>
+      <thead><tr><th className="l">✓</th><th className="l">THEME</th><th className="l">LARGEST FUND</th><th className="l" title="Other funds with the same exposure, largest first: click to show them">ALSO</th>
+        {COLS.map(([k, l, , d, tip]) => <th key={k} className="click" title={(tip || '') + ' · click to sort'} onClick={() => setSort((x) => (x && x[0] === k ? [k, -x[1]] : [k, d || -1]))}>{l}{sort && sort[0] === k ? (sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>)}</tr></thead>
+      <tbody>{sorted.map((r) => {
+        const isOpen = open.includes(r.theme), alts = r.members.filter((x) => x !== r.sym);
+        return (
+          <React.Fragment key={r.theme}>
+            <tr className={'click' + (sel.includes(r.sym) ? ' sel' : '')} onClick={() => onPick(r.sym, 'DES')}>
+              {check(r.sym)}
+              <td className="l w">{r.theme}{tab === 'ALL' && <span className="mut sm"> {r.group}</span>}</td>
+              <td className="l"><span className="amb b">{r.sym}</span> <span className="dim ell" style={{ maxWidth: 170, display: 'inline-block', verticalAlign: 'bottom' }} title={r.name}>{r.name}</span>{r.missing ? <span className="neg"> NO DATA</span> : ''}</td>
+              <td className="l" onClick={(e) => { e.stopPropagation(); if (alts.length) flip(r.theme); }}>{alts.length ? <span className="click dim">{isOpen ? '▾' : '▸'} {alts.join(' ')}</span> : <span className="mut">—</span>}</td>
+              {cells(r)}
+            </tr>
+            {isOpen && alts.map((sym) => { const a = fundRow(sym, bm, rf); return (
+              <tr key={sym} className={'click sub-row' + (sel.includes(sym) ? ' sel' : '')} onClick={() => onPick(sym, 'DES')}>
+                {check(sym)}<td className="l mut">↳ same exposure</td>
+                <td className="l"><span className="amb">{sym}</span> <span className="dim ell" style={{ maxWidth: 170, display: 'inline-block', verticalAlign: 'bottom' }} title={a.name}>{a.name}</span>{a.missing ? <span className="mut"> loading…</span> : ''}</td><td />
+                {cells({ ...a, tsize: null })}
+              </tr>); })}
+          </React.Fragment>
+        );
+      })}</tbody>
     </table>
   );
-  else if (mode === 'RISK/RETURN') body = <Scatter rows={rows} per={per} setPer={setPer} rf={rf} onPick={onPick} />;
-  else if (mode === 'QUILT') body = <Quilt rows={rows} onPick={onPick} />;
-  else body = <GrowthMany rows={rows} />;
+  else if (mode === 'RISK/RETURN') body = <Scatter rows={chartRows} per={per} setPer={setPer} rf={rf} onPick={onPick} />;
+  else if (mode === 'QUILT') body = <Quilt rows={chartRows} onPick={onPick} />;
+  else body = <GrowthMany rows={chartRows} />;
 
+  const src = S.etfdb ? 'ETF Database (each ETF\'s own assets), else Yahoo' : 'Yahoo';
   return (
     <div className="fill">
-      <Head title="ETF MONITOR" right={<>
+      <Head title="ETF THEMES" right={<>
         {sel.length > 0 && <><button className="btn on" onClick={() => onCmd('COMP ' + sel.join(' '))}>COMPARE {sel.length} ▸</button><button className="btn" onClick={() => setSel([])}>CLEAR</button></>}
         <Seg opts={['TABLE', 'RISK/RETURN', 'QUILT', 'GROWTH']} val={mode} set={setMode} />
       </>}>
-        <span className="mut">{tab === 'LARGEST' ? (lg.live ? 'The 15 largest U.S.-listed ETFs in this universe, ranked by live AUM' : 'Largest ETFs (built-in ranking; live AUM unavailable)') : cat.why}</span>
+        <span className="mut">One row per investment exposure, represented by its largest fund; themes ranked by total assets{mode !== 'TABLE' && rows.length > CHART_MAX ? ` (charts show the ${CHART_MAX} largest)` : ''}</span>
       </Head>
       <div className="sub"><Seg opts={ETF_TABS} val={tab} set={(t) => { setTab(t); setSort(null); }} /></div>
       {body}
-      <Note>Returns are total returns from Yahoo's dividend-adjusted weekly closes since inception (1D from today's quote); periods of 3 years or more are annualized. Risk figures use monthly returns over 3 years, with the 3-month T-bill as the risk-free rate. AUM, expense ratio and yield are from Yahoo{S.qxErr ? ` (unavailable: ${S.qxErr}; * marks built-in approximations)` : ''}. Tick □ to select up to six funds, then COMPARE. Click a fund for its profile.
+      <Note>Each theme groups the major ETFs that track the same exposure (S&P 500: VOO, IVV, SPY, SPYM); the largest represents it, so comparisons are between different exposures rather than near-identical funds. ▸ shows the alternatives (useful for comparing fees). Assets: {src}{S.etfdbErr ? ` (ETF Database unavailable: ${S.etfdbErr.slice(0, 60)})` : ''}. Returns are total returns from dividend-adjusted weekly closes since inception; 3 years and longer are annualized; risk uses 3 years of monthly returns vs the 3-month T-bill. Tick □ to compare up to six funds.
         {st.data && st.data.bad.length ? <span className="neg"> No data for {st.data.bad.join(', ')}.</span> : null}</Note>
     </div>
   );
@@ -268,7 +293,7 @@ function CompSummary({ syms, D }) {
   const facts = syms.map((s) => {
     const m = getMeta(s), f = fundFacts(s), p = getProfile(s), fund = p && p.fund;
     return { s, type: m.type, cat: fund ? fund.category : (ETF_INFO[s] || {}).what || (p && p.about && p.about.sector) || m.type, first: D.ser[s][0].t,
-      size: m.type === 'ETF' ? f.aum : (p && p.stats && p.stats.mcap) || (S.qx[s] && S.qx[s].marketCap), er: m.type === 'ETF' ? f.er : null, erApprox: f.erApprox, yld: f.yld, px: quote(s).last };
+      size: m.type === 'ETF' ? f.aum : (p && p.stats && p.stats.mcap) || (S.qx[s] && S.qx[s].marketCap), er: m.type === 'ETF' ? f.er : null, yld: f.yld, px: quote(s).last };
   });
   const Row = ({ label, vals, fmt, dir, tip }) => { const bi = bestIdx(vals, dir); return <tr title={tip}><td className="l">{label}</td>{vals.map((v, i) => <td key={i} className={(i === bi ? 'amb b ' : '') + (dir && fmt === pct1 ? cls(v) : '')}>{fmt(v)}</td>)}</tr>; };
   const corr = syms.map((a) => syms.map((b) => { const ma = new Map(D.mWin(a).map((x) => [x.m, x.r])), mb = D.mWin(b).filter((x) => ma.has(x.m)); return mb.length > 6 ? pearson(mb.map((x) => ma.get(x.m)), mb.map((x) => x.r)) : null; }));
@@ -470,7 +495,8 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
   const facts = [
     ['FUND FAMILY', fund ? fund.family || '—' : '…'], ['CATEGORY', fund ? fund.category || '—' : (ETF_INFO[sym] || {}).what || '—'],
     ['STRUCTURE', fund ? fund.legalType || '—' : '—'], ['INCEPTION', f.first ? `${dateLabel(f.first)}${yrsLive ? ` (${yrsLive.toFixed(1)} yrs)` : ''}` : '—'],
-    ['ASSETS (AUM)', f.aum ? '$' + fbig(f.aum, 2) : '—'], ['EXPENSE RATIO', f.er == null ? '—' : (f.er * 100).toFixed(2) + '%' + (f.erApprox ? ' (approx.)' : ''), '', 'Annual cost as a share of assets'],
+    ['ASSETS (AUM)', f.aum ? '$' + fbig(f.aum, 2) + (f.aumFundLevel ? '†' : '') : '—', '', f.aumFundLevel ? "Yahoo's whole-fund figure, including the fund's other share classes" : 'Assets of the ETF itself'],
+    ['THEME', f.theme ? `${f.theme} (${f.group.toLowerCase()})` : '—'], ['EXPENSE RATIO', f.er == null ? '—' : (f.er * 100).toFixed(2) + '%', '', 'Annual cost as a share of assets'],
     ['COST PER $10K / YEAR', f.er == null ? '—' : '$' + (f.er * 1e4).toFixed(0)], ['YIELD (TTM)', frac(f.yld, 2)], ['TURNOVER', fund ? frac(fund.turnover, 0) : '—'],
     ['NAV', fund && fund.nav ? fx(fund.nav, dp) : '—'], ['PREMIUM / DISCOUNT', fund && fund.premium != null ? fracSg(fund.premium, 2) : '—', fund && Math.abs(fund.premium || 0) > 0.005 ? 'amb' : '', 'Market price vs net asset value'],
     ['BETA (3Y)', fund && fund.beta3y != null ? fund.beta3y.toFixed(2) : '—'],

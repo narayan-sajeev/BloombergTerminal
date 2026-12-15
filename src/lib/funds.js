@@ -2,9 +2,9 @@
 // ownership), batch fund quotes (AUM, expense ratio), long histories for since-inception
 // statistics. Offline (no data server) only prices are simulated; profile-based views say they need the server.
 import { S, isLive, api, getMeta, getBars, quote } from './data.js';
-import { ETF_INFO, ETF_CATS, LARGEST_FALLBACK } from './universe.js';
+import { ETF_INFO, ETF_ALL, THEMES } from './universe.js';
 
-S.prof = {}; S.profErr = {}; S.qx = {}; S.qxErr = null; S.long = {}; S.maxBars = {};
+S.prof = {}; S.profErr = {}; S.qx = {}; S.qxErr = null; S.etfdb = null; S.etfdbErr = null; S.aumCache = {}; S.long = {}; S.maxBars = {};
 
 const enc = encodeURIComponent;
 export const isFund = (sym) => getMeta(sym).type === 'ETF';
@@ -51,21 +51,72 @@ export async function ensureQX(syms) {
     S.qxErr = null;
   } catch (e) { S.qxErr = e.message; }
 }
-/** Fund facts with sources: live Yahoo first, then the profile, then built-in approximations. */
+/** Yahoo's assets figure for an ETF: shares outstanding x price, else net assets. For Vanguard ETFs both
+ *  cover the whole fund (including its mutual-fund share classes), so ETF Database is preferred below. */
+function yahooAssets(sym) {
+  const q = S.qx[sym] || S.aumCache[sym] || {}, so = q.sharesOutstanding, px = q.regularMarketPrice;
+  return so > 0 && px > 0 ? so * px : q.netAssets || null;
+}
+const isVanguard = (sym) => /vanguard/i.test((S.qx[sym] || S.aumCache[sym] || {}).fundFamily || (S.qx[sym] || {}).longName || '');
+/** The ETF's own assets: ETF Database when it lists the fund, else Yahoo. */
+export function aumOf(sym) {
+  if (S.etfdb && S.etfdb[sym]) return { v: S.etfdb[sym], src: 'ETF Database' };
+  const v = yahooAssets(sym);
+  return { v, src: v ? 'Yahoo' : null, fundLevel: !!v && isVanguard(sym) };
+}
+
+/** Fund facts with sources: live Yahoo first, then the profile. */
 export function fundFacts(sym) {
   const q = S.qx[sym] || {}, p = S.prof[sym] && S.prof[sym].fund, info = ETF_INFO[sym] || {};
-  const er = q.netExpenseRatio ?? (p && p.expense);
+  const a = aumOf(sym);
   return {
-    aum: q.netAssets ?? (p && p.aum) ?? null, er: er ?? info.er ?? null, erApprox: er == null && info.er != null,
+    aum: a.v ?? (p && p.aum) ?? null, aumFundLevel: a.fundLevel, aumSrc: a.src, er: q.netExpenseRatio ?? (p && p.expense) ?? null,
     yld: q.trailingAnnualDividendYield ?? (p && p.yield) ?? null, first: q.first || (p && p.inception) || (S.long[sym] && S.long[sym].first) || getMeta(sym).first || null,
-    cat: info.cat, what: info.what, name: q.longName || q.shortName || getMeta(sym).name,
+    theme: info.theme, group: info.group, what: info.theme, name: q.longName || q.shortName || getMeta(sym).name,
   };
 }
-/** The n largest ETFs in the universe by live AUM; falls back to a built-in ranking. */
+
+/**
+ * Every theme with its funds ranked by assets. rep = the largest fund (the theme's representative);
+ * total = assets of all its funds. Without asset data the listed order is kept.
+ */
+export function themeRanking() {
+  return THEMES.map((t, ti) => {
+    const vals = t.etfs.map((sym, i) => ({ sym, v: aumOf(sym).v, i }));
+    const ranked = [...vals].sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || a.i - b.i);
+    const total = vals.reduce((a, x) => a + (x.v || 0), 0);
+    return { ...t, idx: ti, rep: ranked[0].sym, members: ranked.map((x) => x.sym), total: total || null };
+  });
+}
+/** Themes ordered by total assets (listed order when there's no data). */
+export const themesBySize = () => [...themeRanking()].sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || a.idx - b.idx);
+/** Representatives of the n largest themes: one fund per exposure, so no SPY/VOO/IVV duplicates. */
 export function largestETFs(n) {
-  const all = ETF_CATS.flatMap((c) => c.etfs.map((e) => e[0])).filter((s) => S.qx[s] && S.qx[s].netAssets);
-  if (all.length >= 10) return { syms: all.sort((a, b) => S.qx[b].netAssets - S.qx[a].netAssets).slice(0, n), live: isLive() };
-  return { syms: LARGEST_FALLBACK.slice(0, n), live: false };
+  const has = themeRanking().some((t) => t.total);
+  return { syms: themesBySize().slice(0, n).map((t) => t.rep), live: has, source: S.etfdb ? 'ETF Database + Yahoo' : has ? 'Yahoo' : 'built-in order' };
+}
+/** The theme a fund belongs to, with its ranking. */
+export const themeOf = (sym) => (ETF_INFO[sym] ? themeRanking().find((t) => t.name === ETF_INFO[sym].theme) : null);
+
+const AUM_KEY = 'mt.etfassets';
+/** Last asset data seen, so startup can rank themes without waiting (fresh data loads in the background). */
+export function useCachedETFAssets() {
+  try {
+    const c = JSON.parse(localStorage.getItem(AUM_KEY) || 'null');
+    if (c) { S.etfdb = c.etfdb || null; S.aumCache = c.yahoo || {}; }
+  } catch { /* storage disabled */ }
+}
+/** Fetch asset data (ETF Database table + Yahoo quotes for every theme fund) and remember it. */
+export async function loadETFAssets() {
+  if (!isLive()) return false;
+  const [db] = await Promise.all([api('/api/etfaum', 120000).catch((e) => { S.etfdbErr = e.message; return null; }), ensureQX(ETF_ALL)]);
+  if (db) S.etfdb = db.aum;
+  const yahoo = Object.fromEntries(ETF_ALL.filter((s) => S.qx[s]).map((s) => {
+    const q = S.qx[s];
+    return [s, { netAssets: q.netAssets, sharesOutstanding: q.sharesOutstanding, regularMarketPrice: q.regularMarketPrice, fundFamily: q.fundFamily }];
+  }));
+  try { localStorage.setItem(AUM_KEY, JSON.stringify({ t: Date.now(), etfdb: S.etfdb, yahoo })); } catch { /* storage disabled */ }
+  return true;
 }
 
 // ---------------------------------------------------------------- long histories

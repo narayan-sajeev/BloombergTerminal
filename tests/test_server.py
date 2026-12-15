@@ -442,10 +442,25 @@ class YahooSessionFetch(unittest.TestCase):
     def test_get_json_adds_crumb(self):
         ys, seen = ts.YahooSession(), []
         ys.get_crumb = lambda force=False: "abc"
-        ys._open = lambda url, timeout=20: (seen.append(url), b'{"ok": 1}')[1]
+        ys._open = lambda url, timeout=20, body=None: (seen.append(url), b'{"ok": 1}')[1]
         self.assertEqual(ys.get_json("https://query2.finance.yahoo.com/v7/finance/quote?symbols=SPY"), {"ok": 1})
         self.assertTrue(seen[0].endswith("&crumb=abc"))
 
+
+
+class ETFAssets(unittest.TestCase):
+    def test_parse_etfdb_thousands(self):
+        row = lambda t, n, a, v: f'<tr><td><a href="/etf/{t}/">{t}</a></td><td>{n}</td><td>${a}</td><td>{v}</td></tr>'
+        page = "<table><thead><tr><th>Symbol</th></tr></thead><tbody>" + row("VOO", "Vanguard S&amp;P 500 ETF", "1,050,180,000.00", "8,943,491") + \
+            row("IEMG", "iShares Core MSCI Emerging Markets ETF", "137,963,000.00", "14,437,169") + \
+            "".join(row(f"E{chr(65 + i)}", "x", "20,000,000.00", "1") for i in range(26)) + row("VWO", "Vanguard FTSE EM", "111,812,000.00", "1") + "</tbody></table>"
+        aum = ts.parse_etfdb(page)
+        self.assertAlmostEqual(aum["VOO"], 1.05018e12)
+        self.assertGreater(aum["IEMG"], aum["VWO"])
+
+    def test_too_few_rows(self):
+        with self.assertRaises(ts.Upstream):
+            ts.parse_etfdb("<html>Access denied</html>")
 
 if __name__ == "__main__":
     unittest.main()

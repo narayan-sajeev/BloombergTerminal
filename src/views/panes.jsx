@@ -10,7 +10,7 @@ import { Empty, Loading } from '../ui.jsx';
 export function watchGroups() {
   const top = topHoldings();
   const etf = largestETFs(WATCH_ETFS);
-  return [...WATCH, { g: `ETFS · LARGEST BY ASSETS${etf.live ? '' : ' (approx.)'}`, syms: etf.syms.filter((s) => S.bars[s]) }, { g: 'S&P 500 · TOP 10 BY INDEX WEIGHT', syms: top.map((h) => h.sym) }];
+  return [...WATCH, { g: `ETFS · LARGEST THEMES${etf.live ? '' : ' (approx.)'}`, syms: etf.syms.filter((s) => S.bars[s]) }, { g: 'S&P 500 · TOP 10 BY INDEX WEIGHT', syms: top.map((h) => h.sym) }];
 }
 
 export function Watchlist({ active, onPick, tick }) {

@@ -1306,8 +1306,11 @@ class YahooSession:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
-    def _open(self, url, timeout=20):
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip"})
+    def _open(self, url, timeout=20, body=None):
+        h = {"User-Agent": UA, "Accept": "*/*", "Accept-Encoding": "gzip"}
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=body, headers=h)
         with self.opener.open(req, timeout=timeout) as r:
             data = r.read()
             return gzip.decompress(data) if r.headers.get("Content-Encoding") == "gzip" else data
@@ -1330,14 +1333,14 @@ class YahooSession:
                     return c
             raise Upstream("Yahoo Finance did not issue a session token (crumb)")
 
-    def get_json(self, url, tries=3):
+    def get_json(self, url, tries=3, body=None):
         last = None
         for attempt in range(tries):
             crumb = self.get_crumb(force=attempt > 0 and last == "auth")
             full = url + ("&" if "?" in url else "?") + "crumb=" + urllib.parse.quote(crumb)
             try:
                 with YSEM:
-                    return json.loads(self._open(full).decode("utf-8"))
+                    return json.loads(self._open(full, body=body).decode("utf-8"))
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
                     last = "auth"
@@ -1365,9 +1368,9 @@ class YahooSession:
 YS = YahooSession()
 
 
-def yahoo_auth_json(url):
-    """Indirection so tests can replace the authenticated fetch."""
-    return YS.get_json(url)
+def yahoo_auth_json(url, body=None):
+    """Indirection so tests can replace the authenticated fetch. body: JSON-encodable dict for a POST."""
+    return YS.get_json(url, body=None if body is None else json.dumps(body).encode("utf-8"))
 
 
 def unraw(o):
@@ -1561,7 +1564,7 @@ def profile(sym, kind=""):
 
 QX_FIELDS = ("longName", "shortName", "quoteType", "netAssets", "netExpenseRatio", "marketCap", "trailingAnnualDividendYield",
              "dividendYield", "ytdReturn", "averageAnalystRating", "firstTradeDateMilliseconds", "regularMarketPrice",
-             "regularMarketChangePercent")
+             "regularMarketChangePercent", "sharesOutstanding", "averageDailyVolume3Month", "fundFamily")
 
 
 def parse_qx(j):
@@ -1577,6 +1580,54 @@ def parse_qx(j):
             o["netExpenseRatio"] = o["netExpenseRatio"] / 100
         out[s] = o
     return out
+
+
+# ETF Database (VettaFi) publishes each ETF's own assets (shares outstanding x price) for the 100
+# largest funds. Yahoo's figure for Vanguard ETFs is the whole fund including its mutual-fund
+# share classes, so this table is used to correct it when the page can be fetched.
+ETFDB_URL = "https://etfdb.com/compare/market-cap/"
+
+
+def parse_etfdb(text):
+    """{symbol: assets in dollars} from the ETF Database 'largest ETFs' table."""
+    out = {}
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", text, re.S):
+        cells = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+        if len(cells) < 3 or not re.match(r"^[A-Z][A-Z.]{0,5}$", cells[0]):
+            continue
+        money = next((c for c in cells[1:] if re.match(r"^\$[\d,]+(\.\d+)?$", c)), None)
+        if money:
+            out[cells[0]] = float(money[1:].replace(",", ""))
+    if len(out) < 20:
+        raise Upstream(f"ETF Database table not found ({len(out)} rows)")
+    # The table is in thousands of dollars (VOO shows as $1,050,180,000.00 for ~$1.05 trillion).
+    if max(out.values()) < 5e10:
+        out = {k: v * 1000 for k, v in out.items()}
+    return out
+
+
+def get_text_any(url, headers=None):
+    """Python's client first, then the curl variants (some sites refuse Python but accept curl)."""
+    errs = []
+    try:
+        raw = http_get(url, headers, timeout=15, tries=1)
+        return raw.decode("utf-8", "replace")
+    except (Upstream, NotFound) as e:
+        errs.append(f"python: {e}")
+    for name, http1, ua in CURL_VARIANTS:
+        try:
+            return curl_get(url, headers, timeout=20, http1=http1, ua=ua).decode("utf-8", "replace")
+        except Upstream as e:
+            errs.append(f"{name}: {e}")
+    raise Upstream("; ".join(errs))
+
+
+def etf_assets_table():
+    def load():
+        aum = parse_etfdb(get_text_any(ETFDB_URL, {"Accept": "text/html", "Referer": "https://etfdb.com/"}))
+        log(f"ETF assets from ETF Database: {len(aum)} funds (largest: " + ", ".join(f"{k} ${v / 1e9:.0f}B" for k, v in sorted(aum.items(), key=lambda x: -x[1])[:5]) + ")")
+        return {"aum": aum, "source": "ETF Database (VettaFi), largest ETFs by assets"}
+    return CACHE.get(("etfdb",), 24 * 3600, load)
 
 
 def qx(syms):
@@ -1678,6 +1729,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/options": lambda: options(sym()),
                 "/api/profile": lambda: profile(sym(), (qs.get("kind") or "").upper()[:12]),
                 "/api/qx": lambda: qx(need(sym_list("syms", 150), "missing syms")),
+                "/api/etfaum": lambda: etf_assets_table(),
                 "/api/long": lambda: weekly_many(need(sym_list("syms", 80), "missing syms")),
             }
             if path not in routes:
@@ -1692,8 +1744,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, {"error": str(e)})
 
 
+def warm_caches():
+    """Fetch the slow, rarely-changing data at startup so the page doesn't wait for it."""
+    for name, fn in (("S&P 500 constituents", universe), ("ETF assets", etf_assets_table)):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - the page retries and reports its own errors
+            log(f"warm-up: {name} unavailable ({e})")
+
+
 def main():
     how = resolve_sec_ua()
+    threading.Thread(target=warm_caches, daemon=True).start()
     srv, port = None, PORT
     for p in range(PORT, PORT + 10):
         try:

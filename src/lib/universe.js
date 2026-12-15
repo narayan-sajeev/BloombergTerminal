@@ -15,7 +15,7 @@ export const WATCH = [
 export const WATCH_ETFS = 5;
 export const WATCH_NOTE =
   'Headline benchmark for each region, the U.S. 10-year yield, the dollar index, the two most traded dollar pairs, gold, WTI crude and bitcoin. ' +
-  'Below them: the five largest U.S.-listed ETFs by assets and the ten largest S&P 500 companies by index weight.';
+  'Below them: the largest fund of each of the five largest ETF themes (by total assets) and the ten largest S&P 500 companies by index weight.';
 
 /** Benchmark used for beta, relative returns and the model portfolio comparison. */
 export const BENCH = 'SPY';
@@ -164,58 +164,44 @@ export const SECTOR_PROFILE = {
 
 // ---------------------------------------------------------------- funds
 /**
- * ETF universe for the ETF screener and comparisons. Each category holds the largest, most
- * liquid U.S.-listed funds for that exposure, so the screen covers what investors actually use
- * rather than an arbitrary pick. The LARGEST tab is ranked live by assets under management.
- * `er` is a built-in expense ratio used only when Yahoo doesn't return one (approximate).
+ * ETF themes. A theme is one investment exposure ("S&P 500", "emerging markets"); its candidates
+ * are the major U.S.-listed ETFs that provide it. Themes are a human definition (like the
+ * benchmark list); which fund represents a theme, and how big each theme is, come from live data:
+ * the representative is the candidate with the most assets, and a theme's size is the total
+ * assets of its candidates. Candidates are listed roughly largest first only so offline mode
+ * (no asset data) still picks sensible representatives.
  */
-export const ETF_CATS = [
-  { k: 'US EQUITY', why: 'Broad U.S. market, size and style funds', etfs: [
-    ['SPY', 'S&P 500', 0.000945], ['IVV', 'S&P 500', 0.0003], ['VOO', 'S&P 500', 0.0003], ['VTI', 'Total U.S. market', 0.0003],
-    ['QQQ', 'Nasdaq-100', 0.002], ['DIA', 'Dow Jones 30', 0.0016], ['RSP', 'S&P 500 equal weight', 0.002],
-    ['IJH', 'S&P 400 mid cap', 0.0005], ['IWM', 'Russell 2000 small cap', 0.0019], ['IJR', 'S&P 600 small cap', 0.0006],
-    ['VUG', 'U.S. large growth', 0.0004], ['VTV', 'U.S. large value', 0.0004], ['SCHD', 'U.S. dividend', 0.0006], ['VIG', 'Dividend growth', 0.0005],
+export const THEME_GROUPS = [
+  { k: 'U.S. STOCKS', asset: 'U.S. equity', themes: [
+    ['S&P 500', ['VOO', 'IVV', 'SPY', 'SPYM']],
+    ['Total U.S. market', ['VTI', 'ITOT', 'SCHB']],
+    ['Nasdaq-100', ['QQQ', 'QQQM']],
+    ['Large-cap growth', ['VUG', 'IWF', 'SCHG', 'SPYG']],
+    ['Large-cap value', ['VTV', 'IWD', 'SPYV']],
+    ['Mid cap', ['IJH', 'VO', 'IWR']],
+    ['Small cap', ['IJR', 'VB', 'IWM']],
+    ['S&P 500 equal weight', ['RSP']],
+    ['Dividend', ['SCHD', 'VYM', 'VIG', 'DGRO']],
   ] },
-  { k: 'SECTORS', why: 'The eleven S&P 500 GICS sectors plus REITs and semiconductors', etfs: [
-    ['XLK', 'Technology', 0.0008], ['XLF', 'Financials', 0.0008], ['XLV', 'Health care', 0.0008], ['XLY', 'Consumer discretionary', 0.0008],
-    ['XLC', 'Communication services', 0.0008], ['XLI', 'Industrials', 0.0008], ['XLP', 'Consumer staples', 0.0008], ['XLE', 'Energy', 0.0008],
-    ['XLU', 'Utilities', 0.0008], ['XLRE', 'Real estate', 0.0008], ['XLB', 'Materials', 0.0008], ['VNQ', 'U.S. REITs', 0.0013], ['SMH', 'Semiconductors', 0.0035],
+  { k: 'SECTORS', asset: 'U.S. equity', themes: [
+    ['Technology', ['VGT', 'XLK']], ['Semiconductors', ['SMH', 'SOXX']], ['Financials', ['XLF', 'VFH']],
+    ['Health care', ['XLV', 'VHT']], ['Energy', ['XLE', 'VDE']], ['Real estate', ['VNQ', 'XLRE']],
   ] },
-  { k: 'FACTOR & THEME', why: 'Factor tilts (momentum, quality, low volatility, value) and widely held themes', etfs: [
-    ['MTUM', 'Momentum', 0.0015], ['QUAL', 'Quality', 0.0015], ['USMV', 'Minimum volatility', 0.0015], ['VLUE', 'Value', 0.0015],
-    ['IGV', 'Software', 0.0039], ['XBI', 'Biotech (equal weight)', 0.0035], ['ITA', 'Aerospace & defense', 0.0039],
-    ['ICLN', 'Clean energy', 0.0039], ['ARKK', 'Disruptive innovation (active)', 0.0075],
+  { k: 'INTERNATIONAL', asset: 'International equity', themes: [
+    ['Developed markets', ['VEA', 'IEFA', 'EFA', 'SCHF']], ['Emerging markets', ['IEMG', 'VWO', 'EEM']],
+    ['Total international', ['VXUS', 'IXUS', 'VEU']], ['Total world', ['VT', 'ACWI']],
   ] },
-  { k: 'INTERNATIONAL', why: 'Developed, emerging and the largest single-country markets', etfs: [
-    ['VXUS', 'Total international', 0.0005], ['VEA', 'Developed ex-U.S.', 0.0003], ['IEFA', 'Developed ex-U.S. (core)', 0.0007],
-    ['EFA', 'MSCI EAFE', 0.0032], ['VWO', 'Emerging markets', 0.0007], ['IEMG', 'Emerging markets (core)', 0.0009], ['EEM', 'MSCI emerging', 0.007],
-    ['EWJ', 'Japan', 0.005], ['MCHI', 'China', 0.0059], ['INDA', 'India', 0.0061], ['EWU', 'United Kingdom', 0.005], ['EWG', 'Germany', 0.005], ['EWZ', 'Brazil', 0.0059],
+  { k: 'BONDS', asset: 'Fixed income', themes: [
+    ['U.S. aggregate bonds', ['BND', 'AGG']], ['T-bills', ['SGOV', 'BIL']], ['Long Treasuries', ['TLT', 'VGLT']],
+    ['Corporate bonds', ['VCIT', 'LQD']], ['International bonds', ['BNDX']], ['Municipal bonds', ['VTEB', 'MUB']], ['TIPS', ['TIP', 'SCHP']],
   ] },
-  { k: 'FIXED INCOME', why: 'Along the Treasury curve, then credit, inflation-linked, municipal and international bonds', etfs: [
-    ['BND', 'U.S. aggregate bonds', 0.0003], ['AGG', 'U.S. aggregate bonds', 0.0003], ['SGOV', '0–3 month T-bills', 0.0009], ['BIL', '1–3 month T-bills', 0.00135],
-    ['SHY', '1–3Y Treasuries', 0.0015], ['IEF', '7–10Y Treasuries', 0.0015], ['TLT', '20Y+ Treasuries', 0.0015], ['TIP', 'TIPS', 0.0018],
-    ['LQD', 'Investment-grade corporates', 0.0014], ['HYG', 'High-yield corporates', 0.0049], ['MUB', 'Municipal bonds', 0.0005],
-    ['EMB', 'Emerging-market USD bonds', 0.0039], ['BNDX', 'International bonds (hedged)', 0.0007],
-  ] },
-  { k: 'COMMODITIES', why: 'Precious metals, energy, broad baskets and agriculture', etfs: [
-    ['GLD', 'Gold', 0.004], ['IAU', 'Gold', 0.0025], ['SLV', 'Silver', 0.005], ['CPER', 'Copper', 0.0097], ['USO', 'WTI crude oil', 0.006],
-    ['UNG', 'Natural gas', 0.0106], ['DBC', 'Broad commodities', 0.0085], ['PDBC', 'Broad commodities (no K-1)', 0.0059], ['DBA', 'Agriculture', 0.0085],
-  ] },
-  { k: 'CURRENCIES', why: 'Dollar index long and short, and single-currency trusts', etfs: [
-    ['UUP', 'U.S. dollar bullish', 0.0077], ['UDN', 'U.S. dollar bearish', 0.0077], ['FXE', 'Euro', 0.004], ['FXY', 'Japanese yen', 0.004],
-    ['FXB', 'British pound', 0.004], ['FXF', 'Swiss franc', 0.004], ['FXA', 'Australian dollar', 0.004],
-  ] },
-  { k: 'CRYPTO', why: 'Spot bitcoin and ether funds, and bitcoin futures', etfs: [
-    ['IBIT', 'Spot bitcoin', 0.0025], ['FBTC', 'Spot bitcoin', 0.0025], ['GBTC', 'Spot bitcoin', 0.015], ['ETHA', 'Spot ether', 0.0025], ['BITO', 'Bitcoin futures', 0.0095],
-  ] },
+  { k: 'COMMODITIES', asset: 'Commodities', themes: [['Gold', ['GLD', 'IAU', 'GLDM']]] },
+  { k: 'CRYPTO', asset: 'Crypto', themes: [['Bitcoin', ['IBIT', 'FBTC']]] },
 ];
-export const ETF_INFO = Object.fromEntries(ETF_CATS.flatMap((c) => c.etfs.map(([s, what, er]) => [s, { cat: c.k, what, er }])));
+export const THEMES = THEME_GROUPS.flatMap((g) => g.themes.map(([name, etfs]) => ({ name, group: g.k, asset: g.asset, etfs })));
+/** sym -> { theme, group, asset } */
+export const ETF_INFO = Object.fromEntries(THEMES.flatMap((t) => t.etfs.map((s) => [s, { theme: t.name, what: t.name, group: t.group, asset: t.asset }])));
 export const ETF_ALL = Object.keys(ETF_INFO);
-/** Used for the LARGEST tab and the watchlist when live AUM is unavailable (approximate ranking, late 2025). */
-export const LARGEST_FALLBACK = ['VOO', 'IVV', 'SPY', 'VTI', 'QQQ', 'VUG', 'VEA', 'IEFA', 'BND', 'VTV', 'GLD', 'AGG', 'IWM', 'IEMG', 'VXUS'];
-/** Asset class of an ETF category, for portfolio exposure. */
-export const CAT_ASSET = { 'US EQUITY': 'U.S. equity', SECTORS: 'U.S. equity', 'FACTOR & THEME': 'U.S. equity', INTERNATIONAL: 'International equity',
-  'FIXED INCOME': 'Fixed income', COMMODITIES: 'Commodities', CURRENCIES: 'Currencies', CRYPTO: 'Crypto' };
 
 // ---------------------------------------------------------------- cross-asset monitors
 /** inv: the Yahoo quote is units of the currency per U.S. dollar, so the currency's return is the inverse. */

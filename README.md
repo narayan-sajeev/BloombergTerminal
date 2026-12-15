@@ -5,7 +5,7 @@ ETFs, indices, currencies, commodities, futures, crypto, rates and the economy w
 keys, no accounts and nothing to install beyond Python 3.
 
 - `market-terminal.html`: the whole UI in one self-contained file (React and charts bundled in, no CDN)
-- `terminal_server.py`: a small local helper, Python standard library only, that fetches and caches the data
+- `terminal_server.py`: a small local helper, Python standard library only (plus the `curl` that ships with macOS, Windows 10+ and Linux, used for FRED), that fetches and caches the data
 
 ## Quick start
 
@@ -43,11 +43,12 @@ and the tabs that need real data say so.
 | Ticker search | Yahoo Finance search | Powers the command-line suggestions |
 | Headlines | Yahoo Finance per-symbol RSS | |
 | ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does |
-| ETF assets, expense ratios, yields; crypto market caps | Yahoo Finance batch quote | Ranks the largest ETFs live |
+| ETF assets, expense ratios, yields; crypto market caps | Yahoo Finance batch quote | |
+| Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched |
 | Futures curves | Yahoo Finance, one request per listed contract month | Delayed settlement prices |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
-| Economic indicators | FRED (St. Louis Fed) public CSV | No key needed |
+| Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Option chains | Cboe delayed quotes | Bid, ask, IV, volume, open interest, Greeks |
 
@@ -65,7 +66,7 @@ or crypto (`BTC-USD`). Everything else is five buttons at the top right, each a 
 | **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview · Chart · Financials · Analysts · Ownership · Dividends · Filings · Options · Backtest (stocks; ETFs and others show the tabs that apply) |
 | **Compare** | `COMP VOO QQQ SCHD`, or COMPARE ▸ on a security | Summary · Growth · Annual · Rolling · Drawdown · Holdings · Valuation |
 | **Markets** | `MKTS` or F2 | Indices · Sectors · Rates · Currencies · Commodities · Crypto · Economy |
-| **ETFs** | `ETF` or F3 | Largest · U.S. equity · Sectors · Factor & theme · International · Fixed income · Commodities · Currencies · Crypto, each as a table, risk/return chart, year-by-year ranking or growth chart |
+| **ETFs** | `ETF` or F3 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
 | **Portfolio** | `PORT` or F4 | Holdings · Risk · Events |
 
 The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
@@ -110,11 +111,13 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 
 | Default | Rule |
 |---|---|
-| Watchlist | Each region's headline index, the 10-year Treasury yield, the dollar index, EUR/USD, USD/JPY, gold, WTI crude and bitcoin; the five largest ETFs by live AUM; the S&P 500 top 10 by index weight |
-| ETF screen | The largest, most liquid U.S.-listed ETFs in each category; the Largest tab ranks them by live AUM |
-| Compare from a security | For an ETF, the two largest funds in its category; otherwise the S&P 500 (`SPY`) |
+| Watchlist | Each region's headline index, the 10-year Treasury yield, the dollar index, EUR/USD, USD/JPY, gold, WTI crude and bitcoin (fixed: these are the benchmarks by definition); one fund for each of the five largest ETF themes; the S&P 500 top 10 by index weight |
+| ETF themes | About 30 investment exposures (S&P 500, total U.S. market, Nasdaq-100, large growth, developed markets, emerging markets, U.S. aggregate bonds, gold…), each with the major ETFs that track it. The themes are the one deliberate choice; everything else is live data: the theme's largest fund represents it, and themes are ranked by the total assets of their funds. So the screen never lists VOO, IVV and SPY as if they were different investments, and ▸ on any theme shows its alternatives for comparing fees |
+| Watchlist ETFs | The representative fund of the five largest themes |
+| Compare from an ETF | The fund vs the representatives of the two largest other themes in its group (or vs its own theme's largest fund, if it isn't that) |
+| Compare from a stock | The stock vs the S&P 500 (`SPY`) |
 | Markets | Each market's headline benchmark; G10 and major emerging currencies; the main energy, metal, grain, soft and livestock futures; the ten largest crypto assets; the 11 sector SPDRs; 14 FRED economic series |
-| Model portfolio | $100,000 in the S&P 500 top 10 in proportion to index weight, bought 252 trading days ago |
+| Default portfolio | $100,000 in the S&P 500 top 10 in proportion to index weight, bought 252 trading days ago. It isn't stored: every visit rebuilds it from the current top 10, until you change it with `PORT BUY/SELL/DEL/CLEAR`; then your version is saved in the browser. `PORT RESET` returns to the default |
 | Benchmark | `SPY` (S&P 500) for beta, relative returns and portfolio comparison |
 
 ## Keyboard
@@ -185,7 +188,7 @@ npm test          # JS analytics tests + Python server tests (no network)
 | SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
 | `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |
 | Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token or changed the endpoint. Restart the server; it fetches a new token. |
-| Economy tab says FRED unavailable | FRED often refuses Python's HTTP client; the server then retries through your system `curl` automatically (the log says "switching to curl"). If both fail, FRED is down or blocking your network; try again later. |
+| Economy tab says FRED unavailable | The server switches to your system `curl` automatically; the log shows `FRED accepted curl with …` when it works. If it says FRED is refusing connections, run `curl -sS --http1.1 "https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE" \| head -3`: if that prints data, restart the server; if not, FRED is down or blocking your network, so try later. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. Try `REFRESH` later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then `LIVE ON`. |
 

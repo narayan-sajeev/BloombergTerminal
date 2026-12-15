@@ -9,8 +9,8 @@ import {
 import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, PORT_TABS, SEC_CODE, MKT_CODE, PORT_CODE, secTabsFor, isSym } from './lib/commands.js';
 import { STRATS, defaultParams, validateParams } from './lib/analytics.js';
 import { fx, fpct, fsg, cls, sessionInfo, timeLabel, downloadCSV } from './lib/format.js';
-import { SECTOR_ETFS, BENCH, MODEL, WATCH, ETF_ALL, ETF_INFO, ETF_CATS, MONITORS, WATCH_ETFS } from './lib/universe.js';
-import { ensureQX, ensureProfiles, largestETFs } from './lib/funds.js';
+import { SECTOR_ETFS, BENCH, MODEL, WATCH, ETF_INFO, MONITORS, WATCH_ETFS } from './lib/universe.js';
+import { ensureQX, ensureProfiles, largestETFs, loadETFAssets, useCachedETFAssets, themeOf, themesBySize } from './lib/funds.js';
 import { EXP } from './lib/exporter.js';
 import { Pane, ViewBoundary, Seg, useAsync, Loading } from './ui.jsx';
 import { Watchlist, NewsPane, watchGroups } from './views/panes.jsx';
@@ -26,7 +26,13 @@ import { ETFView, COMPView, FundDES, etfTabFromWords } from './views/Funds.jsx';
 import { ANRView, EEView, HDSView, EVTSView } from './views/Analyst.jsx';
 import { MONView } from './views/Cross.jsx';
 
-const KEYS = { port: 'mt.portfolio.v2', hist: 'mt.history', prefs: 'mt.prefs' };
+// v3: the saved portfolio is only ever one you changed yourself. Older saves (v1/v2) could hold a
+// model portfolio from an earlier date, so they're discarded once and the current default is used.
+const KEYS = { port: 'mt.portfolio.v3', hist: 'mt.history', prefs: 'mt.prefs' };
+const OLD_PORT_KEYS = ['mt.portfolio.v2', 'mt.portfolio', 'nokey-terminal.portfolio'];
+/** A portfolio you edited, if any. The default (model) portfolio is never stored: it's rebuilt each
+ *  visit from the current ten largest S&P 500 companies. */
+const savedCustom = () => { const p = lsGet(KEYS.port, null); return p && !p.model && Array.isArray(p.positions) ? p : null; };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage disabled */ } };
 const HINTS = FUNCS.filter((f) => f[0] !== 'TICKER').map((f) => [f[3], f[2]]);
@@ -124,7 +130,7 @@ function App() {
   const [secTab, setSecTab] = useState(prefs.secTab || 'CHART');
   const [mktTab, setMktTab] = useState('INDICES');
   const [portTab, setPortTab] = useState('HOLDINGS');
-  const [etfTab, setEtfTab] = useState('LARGEST');
+  const [etfTab, setEtfTab] = useState('ALL');
   const [comp, setComp] = useState(null);
   const [tf, setTf] = useState('1Y');
   const [bt, setBt] = useState({ strat: 'SMA', params: defaultParams('SMA') });
@@ -134,7 +140,7 @@ function App() {
   const [status, setStatus] = useState(null);
   const [modal, setModal] = useState(null);
   const [pane, setPane] = useState(2);
-  const [port, setPort] = useState(() => lsGet(KEYS.port, null) || modelPortfolio());
+  const [port, setPort] = useState(() => savedCustom() || modelPortfolio());
   const [newsMode, setNewsMode] = useState('SYM');
   const [gpOpt, setGpOpt] = useState({ style: 'AUTO', sma: true, bb: false, log: false, lower: 'VOL', ...(prefs.gp || {}) });
   const [hist, setHist] = useState(() => lsGet(KEYS.hist, []));
@@ -149,10 +155,14 @@ function App() {
   const note = (m) => setStatus({ msg: m, err: false, id: Date.now() });
   const err = (m) => setStatus({ msg: m, err: true, id: Date.now() });
 
-  useEffect(() => lsSet(KEYS.port, port), [port]);
+  useEffect(() => lsSet(KEYS.port, port.model ? { model: true } : port), [port]);
   useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab }), [gpOpt, secTab]);
   useEffect(() => { if (!status) return; const id = setTimeout(() => setStatus(null), status.err ? 9000 : 5000); return () => clearTimeout(id); }, [status]);
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
+  // refresh the ETF ranking without holding up startup; load any newly ranked funds for the watchlist
+  useEffect(() => {
+    loadETFAssets().then(async (ok) => { if (ok) { await ensureAll(largestETFs(WATCH_ETFS).syms); setTick((t) => t + 1); } });
+  }, []);
 
   // updates: real quotes every 20 s, or simulated ticks every 1.5 s
   useEffect(() => {
@@ -231,7 +241,12 @@ function App() {
         if (list.length < 2) {
           const s = list[0] || cur.active, info = ETF_INFO[s];
           if (fn === 'RV' && peersOf(s)) { list = peersOf(s); why = `${s} and the largest S&P 500 companies in its sector`; }
-          else if (info) { list = [s, ...ETF_CATS.find((c) => c.k === info.cat).etfs.map((e) => e[0]).filter((x) => x !== s).slice(0, 2)]; why = `${s} and the two largest funds in its category`; }
+          else if (info) {
+            const others = themesBySize().filter((t) => t.group === info.group && t.name !== info.theme).slice(0, 2).map((t) => t.rep);
+            const own = themeOf(s);
+            list = [s, ...(own && own.rep !== s ? [own.rep] : []), ...others].slice(0, 3);
+            why = own && own.rep !== s ? `${s} vs ${own.rep} (largest ${info.theme} fund) and the next-largest ${info.group === 'U.S. STOCKS' ? 'U.S. stock' : info.group.toLowerCase()} theme` : `${s} (${info.theme}) vs the two largest other ${info.group === 'U.S. STOCKS' ? 'U.S. stock' : info.group.toLowerCase()} themes`;
+          }
           else list = [s, BENCH];
         }
         await openComp(list, fn === 'RV' ? 'VALUATION' : null, why);
@@ -430,7 +445,7 @@ function Help({ go }) {
       <h3>KEYBOARD</h3>
       <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 ETFs · F4 portfolio · F5 refresh. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
-      <p>The watchlist shows each region's headline index, the 10-year Treasury yield, the dollar, gold, crude and bitcoin, then the five largest ETFs by assets and the ten largest S&P 500 companies by index weight. The model portfolio puts ${fx(MODEL.notional, 0)} into those ten companies, weighted by index weight, bought a year ago. Comparisons and risk use the S&P 500 ({BENCH}) as the benchmark.</p>
+      <p>The watchlist shows each region's headline index, the 10-year Treasury yield, the dollar, gold, crude and bitcoin, then one ETF for each of the five largest investment themes (the biggest fund in each, so no S&P 500 duplicates) and the ten largest S&P 500 companies by index weight. The default portfolio puts ${fx(MODEL.notional, 0)} into those ten companies, weighted by index weight, bought a year ago; it's rebuilt from the current top ten every visit until you change it (PORT RESET goes back to it). Comparisons and risk use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
       <p>{isLive()
         ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings and insider trades from SEC EDGAR; option chains from Cboe. No keys or accounts.'
@@ -446,8 +461,9 @@ function Help({ go }) {
   try { S.server = await api('/api/health', 2000); S.mode = 'LIVE'; } catch { S.mode = 'SIM'; }
   say(isLive() ? 'LOADING S&P 500 CONSTITUENTS…' : 'STARTING SIMULATED ENGINE…');
   await loadUniverse();
-  if (isLive()) { say('RANKING ETFS BY ASSETS…'); await ensureQX(ETF_ALL); }
-  const saved = lsGet(KEYS.port, null);
+  if (isLive()) useCachedETFAssets(); // fresh asset data is fetched in the background once the page is up
+  OLD_PORT_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch { /* storage disabled */ } });
+  const saved = savedCustom();
   const want = [...new Set([BENCH, ...WATCH.flatMap((g) => g.syms), ...largestETFs(WATCH_ETFS).syms, ...topHoldings().map((h) => h.sym), ...((saved && saved.positions) || []).map((p) => p.sym)])];
   if (isLive()) {
     const cp = loadCurve();
