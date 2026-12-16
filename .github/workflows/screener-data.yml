@@ -1,7 +1,7 @@
 # Downloads the screener's fundamentals (growth, margins, ROE, analyst data) for the S&P 500 once a
 # weekday and publishes them as screener.json on the "data" branch, where the hosted server reads them.
 # The data branch holds a single commit that is replaced each run, so it never grows, and pushing to it
-# doesn't trigger a Render redeploy (Render deploys from main).
+# doesn't trigger a Render redeploy (Render deploys from the default branch).
 name: Screener data
 
 on:
@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
