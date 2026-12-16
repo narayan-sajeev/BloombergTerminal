@@ -1,0 +1,46 @@
+# Downloads the screener's fundamentals (growth, margins, ROE, analyst data) for the S&P 500 once a
+# weekday and publishes them as screener.json on the "data" branch, where the hosted server reads them.
+# The data branch holds a single commit that is replaced each run, so it never grows, and pushing to it
+# doesn't trigger a Render redeploy (Render deploys from main).
+name: Screener data
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"   # 22:30 UTC on weekdays, after the U.S. close
+  workflow_dispatch:          # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: screener-data
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download fundamentals for the S&P 500
+        run: python scripts/screener_snapshot.py "$RUNNER_TEMP/screener.json"
+
+      - name: Publish to the data branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir "$RUNNER_TEMP/publish"
+          cp "$RUNNER_TEMP/screener.json" "$RUNNER_TEMP/publish/"
+          cd "$RUNNER_TEMP/publish"
+          git init -q -b data
+          git add screener.json
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Screener snapshot $(date -u +%F)"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" data

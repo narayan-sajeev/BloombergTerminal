@@ -29,6 +29,7 @@ Environment variables
                                              the default 127.0.0.1 only accepts this computer)
   PORT=10000                                 port set by a hosting service such as Render
   NO_SCREENER_JOB=1                          don't download screener fundamentals in the background
+  SCREENER_DATA_URL=https://...              where the hosted screener reads its daily fundamentals snapshot
 
 On Render (detected from its RENDER variable) the server listens on 0.0.0.0, never opens a
 browser, and skips the screener's background download, so only SEC_USER_AGENT needs setting.
@@ -1785,6 +1786,45 @@ FD_KEYS = {"targetMeanPrice": "tgt", "recommendationMean": "rating", "numberOfAn
 FD_TTL, FD_KEEP = 86400, 14 * 86400
 _SCR = {"lock": threading.Lock(), "running": False, "note": None, "started": None}
 
+# Hosted, the fundamentals come from a daily snapshot instead: a scheduled GitHub Actions job
+# (.github/workflows/screener-data.yml) runs scripts/screener_snapshot.py and publishes
+# screener.json on the repo's "data" branch, which this server reads. Set SCREENER_DATA_URL to
+# point elsewhere; on Render the URL is otherwise built from the repo Render deploys.
+_SNAP = {"fail_t": 0.0, "why": None}
+
+
+def snapshot_url():
+    url = os.environ.get("SCREENER_DATA_URL", "").strip()
+    if url:
+        return url
+    slug = os.environ.get("RENDER_GIT_REPO_SLUG", "").strip()
+    return f"https://raw.githubusercontent.com/{slug}/data/screener.json" if slug else None
+
+
+def screener_snapshot():
+    """The daily fundamentals snapshot, or None (no URL, not published yet, or unreachable)."""
+    url = snapshot_url()
+    if not url:
+        _SNAP["why"] = "no SCREENER_DATA_URL set"
+        return None
+    if _SNAP["fail_t"] and time.time() - _SNAP["fail_t"] < 600:  # retry a failed fetch every 10 minutes
+        return None
+
+    def load():
+        j = get_json(url, timeout=30)
+        if not isinstance(j.get("fd"), dict) or not j["fd"]:
+            raise Upstream("the screener snapshot has no data")
+        log(f"screener snapshot: fundamentals for {len(j['fd'])} companies, taken {j.get('asOf')}")
+        return j
+    try:
+        snap = CACHE.get(("scrsnap", url), 3 * 3600, load, quiet=True)
+        _SNAP.update(fail_t=0.0, why=None)
+        return snap
+    except (Upstream, NotFound) as e:
+        _SNAP.update(fail_t=time.time(), why=str(e))
+        log(f"screener snapshot unavailable from {url}: {e}")
+        return None
+
 
 def screen_quotes(syms):
     out = {}
@@ -1862,10 +1902,16 @@ def screen():
     hold = u.get("holdings") or []
     syms = [h["sym"] for h in hold]
     qs = screen_quotes(syms)
+    snap = screener_snapshot() if NO_SCREENER_JOB else None
+    sfd = (snap or {}).get("fd") or {}
     rows, todo, have = [], [], 0
     for h in hold:
         s = h["sym"]
-        f, age = CACHE.peek(("fd", s), FD_KEEP)
+        if NO_SCREENER_JOB:
+            # a company missing from the snapshot shows "—" rather than a loading marker
+            f, age = (sfd.get(s) or ({v: None for v in FD_KEYS.values()} if sfd else None)), 0
+        else:
+            f, age = CACHE.peek(("fd", s), FD_KEEP)
         if f is not None:
             have += 1
         if f is None or age > FD_TTL:
@@ -1873,16 +1919,22 @@ def screen():
         rows.append({"sym": s, "name": h.get("name"), "sector": h.get("sector"), "w": h.get("weight"),
                      **(qs.get(s) or {}), **(f or {})})
     with _SCR["lock"]:
-        if NO_SCREENER_JOB and not _SCR["note"]:
-            _SCR["note"] = "Growth, margins and analyst data aren't downloaded on the hosted version; run it locally for those"
         if todo and not _SCR["running"] and not NO_SCREENER_JOB:
             _SCR.update(running=True, note=None, started=time.time())
             threading.Thread(target=_screen_job, args=(todo,), daemon=True).start()
         running, note = _SCR["running"], _SCR["note"]
+    source = "Yahoo Finance quotes and financialData; S&P 500 members from " + (u.get("source") or "index provider")
+    if NO_SCREENER_JOB:
+        running = False
+        if snap:
+            note = None
+            source += f"; growth, margins and analyst data from a daily snapshot taken {snap.get('asOf') or 'recently'}"
+        else:
+            note = "Growth, margins and analyst data aren't available on this version right now; run it locally for those"
     # hosted: report the fundamentals as complete so the page doesn't keep polling for them
     done = len(syms) if NO_SCREENER_JOB else have
     return {"rows": rows, "done": done, "total": len(syms), "running": running, "note": note,
-            "asOf": u.get("asOf"), "source": "Yahoo Finance quotes and financialData; S&P 500 members from " + (u.get("source") or "index provider")}
+            "asOf": u.get("asOf"), "source": source}
 
 
 # ETF Database (VettaFi) publishes each ETF's own assets (shares outstanding x price) for the 100
@@ -2102,7 +2154,8 @@ def main():
     else:
         log('SEC EDGAR needs a name and email: run with SEC_USER_AGENT="Your Name you@email.com" so FA, CF and INS work.')
     if NO_SCREENER_JOB:
-        log("Screener background download is off (hosted or NO_SCREENER_JOB set)")
+        log("Screener background download is off (hosted or NO_SCREENER_JOB set); fundamentals come from "
+            + (snapshot_url() or "nowhere: set SCREENER_DATA_URL"))
     if "--no-browser" not in sys.argv and not HOSTED and HOST not in ("0.0.0.0", "::"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
