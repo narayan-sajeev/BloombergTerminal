@@ -1406,23 +1406,58 @@ class YahooSession:
             data = r.read()
             return gzip.decompress(data) if r.headers.get("Content-Encoding") == "gzip" else data
 
+    @staticmethod
+    def _why(e):
+        """Short reason for a failed step, for the log."""
+        if isinstance(e, urllib.error.HTTPError):
+            return f"HTTP {e.code}"
+        return str(getattr(e, "reason", e))[:80]
+
+    @staticmethod
+    def _valid(c):
+        return bool(c) and len(c) < 40 and "<" not in c and " " not in c and "{" not in c
+
     def get_crumb(self, force=False):
         with self.lock:
             if self.crumb and not force and time.time() - self.t < 6 * 3600:
                 return self.crumb
+            # after a failure, wait a minute before asking again (each attempt is several requests,
+            # and repeated refusals are exactly what gets a server rate-limited)
+            if not self.crumb and getattr(self, "fail_t", 0) and time.time() - self.fail_t < 60:
+                raise Upstream(f"Yahoo Finance did not issue a session token (crumb): {self.fail_why}")
+            steps = []
+            # 1-2: the usual route: a cookie from fc.yahoo.com (or the home page), then the crumb endpoint
             for seed in ("https://fc.yahoo.com/", "https://finance.yahoo.com/"):
                 try:
                     self._open(seed, 10)
-                except Exception:  # noqa: BLE001 - fc.yahoo.com answers 404 but still sets the cookie
-                    pass
-                try:
-                    c = self._open("https://query2.finance.yahoo.com/v1/test/getcrumb", 10).decode("utf-8", "replace").strip()
-                except Exception:  # noqa: BLE001
-                    continue
-                if c and len(c) < 40 and "<" not in c and " " not in c:
-                    self.crumb, self.t = c, time.time()
+                except Exception as e:  # noqa: BLE001 - fc.yahoo.com answers 404 but still sets the cookie
+                    if not (isinstance(e, urllib.error.HTTPError) and e.code == 404):
+                        steps.append(f"{urllib.parse.urlsplit(seed).netloc}: {self._why(e)}")
+                for host in ("query2", "query1"):
+                    try:
+                        c = self._open(f"https://{host}.finance.yahoo.com/v1/test/getcrumb", 10).decode("utf-8", "replace").strip()
+                    except Exception as e:  # noqa: BLE001
+                        steps.append(f"{host} getcrumb: {self._why(e)}")
+                        continue
+                    if self._valid(c):
+                        self.crumb, self.t, self.fail_t = c, time.time(), 0
+                        return c
+                    steps.append(f"{host} getcrumb: unexpected answer")
+            # 3: a quote page embeds the crumb in its HTML
+            try:
+                page = self._open("https://finance.yahoo.com/quote/SPY/", 15).decode("utf-8", "replace")
+                m = re.search(r'"crumb"\s*:\s*"([^"]{4,40})"', page)
+                c = m.group(1).encode().decode("unicode_escape") if m else ""
+                if self._valid(c):
+                    self.crumb, self.t, self.fail_t = c, time.time(), 0
+                    log("Yahoo session token taken from a quote page")
                     return c
-            raise Upstream("Yahoo Finance did not issue a session token (crumb)")
+                steps.append("quote page: no token in it")
+            except Exception as e:  # noqa: BLE001
+                steps.append(f"quote page: {self._why(e)}")
+            self.fail_t, self.fail_why = time.time(), "; ".join(dict.fromkeys(steps)) or "no reason given"
+            log(f"Yahoo session token unavailable ({self.fail_why})")
+            raise Upstream(f"Yahoo Finance did not issue a session token (crumb): {self.fail_why}")
 
     def get_json(self, url, tries=3, body=None):
         last = None
