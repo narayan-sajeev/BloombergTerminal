@@ -25,6 +25,13 @@ Environment variables
   SEC_USER_AGENT="Your Name you@email.com"   SEC asks automated clients to identify themselves
   TERMINAL_PORT=8765                         first port to try (the next 9 are tried if busy)
   MT_HOME=~/.market-terminal                 where the disk cache lives
+  HOST=0.0.0.0                               listen on every network interface (for hosting online;
+                                             the default 127.0.0.1 only accepts this computer)
+  PORT=10000                                 port set by a hosting service such as Render
+  NO_SCREENER_JOB=1                          don't download screener fundamentals in the background
+
+On Render (detected from its RENDER variable) the server listens on 0.0.0.0, never opens a
+browser, and skips the screener's background download, so only SEC_USER_AGENT needs setting.
 """
 import csv
 import datetime as dt
@@ -50,7 +57,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = 3
-PORT = int(os.environ.get("TERMINAL_PORT", "8765"))
+HOSTED = bool(os.environ.get("RENDER"))  # Render sets RENDER=true in every service
+HOST = os.environ.get("HOST") or ("0.0.0.0" if HOSTED else "127.0.0.1")
+# A hosting service tells the app which port to use through PORT; locally TERMINAL_PORT or 8765.
+PORT = int(os.environ.get("PORT") or os.environ.get("TERMINAL_PORT") or "8765")
+NO_SCREENER_JOB = bool(os.environ.get("NO_SCREENER_JOB")) or HOSTED
 HERE = Path(__file__).resolve().parent
 HTML_FILE = HERE / "market-terminal.html"
 HOME = Path(os.environ.get("MT_HOME", Path.home() / ".market-terminal"))
@@ -1728,7 +1739,9 @@ def earnings(sym):
 # --------------------------------------------------------------------------- S&P 500 screener
 # Prices and multiples come from Yahoo's batch quote (50 symbols a call, refreshed every 15 minutes).
 # Growth, margins and analyst targets need one quoteSummary call per company, so a background job
-# fills them in a few at a time and keeps each for a day on disk.
+# fills them in a few at a time and keeps each for a day on disk. When hosted (or with
+# NO_SCREENER_JOB set) that job is skipped: hundreds of requests at every wake-up is the kind of
+# traffic that gets a free hosting service suspended.
 SCREEN_Q = {"regularMarketPrice": "px", "regularMarketChangePercent": "chg", "marketCap": "mcap", "trailingPE": "pe",
             "forwardPE": "fpe", "priceToBook": "pb", "trailingAnnualDividendYield": "yld", "fiftyTwoWeekChangePercent": "y1"}
 FD_KEYS = {"targetMeanPrice": "tgt", "recommendationMean": "rating", "numberOfAnalystOpinions": "nAn", "revenueGrowth": "revG",
@@ -1825,11 +1838,15 @@ def screen():
         rows.append({"sym": s, "name": h.get("name"), "sector": h.get("sector"), "w": h.get("weight"),
                      **(qs.get(s) or {}), **(f or {})})
     with _SCR["lock"]:
-        if todo and not _SCR["running"]:
+        if NO_SCREENER_JOB and not _SCR["note"]:
+            _SCR["note"] = "Growth, margins and analyst data aren't downloaded on the hosted version; run it locally for those"
+        if todo and not _SCR["running"] and not NO_SCREENER_JOB:
             _SCR.update(running=True, note=None, started=time.time())
             threading.Thread(target=_screen_job, args=(todo,), daemon=True).start()
         running, note = _SCR["running"], _SCR["note"]
-    return {"rows": rows, "done": have, "total": len(syms), "running": running, "note": note,
+    # hosted: report the fundamentals as complete so the page doesn't keep polling for them
+    done = len(syms) if NO_SCREENER_JOB else have
+    return {"rows": rows, "done": done, "total": len(syms), "running": running, "note": note,
             "asOf": u.get("asOf"), "source": "Yahoo Finance quotes and financialData; S&P 500 members from " + (u.get("source") or "index provider")}
 
 
@@ -1937,6 +1954,12 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass  # the browser gave up on this request (e.g. a timeout); nothing to send it to
 
+    def do_HEAD(self):
+        # hosting health checks sometimes probe with HEAD; answer them without a body
+        self.send_response(200 if urllib.parse.urlsplit(self.path).path in ("/", "/api/health") else 404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
@@ -1965,7 +1988,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             routes = {
-                "/api/health": lambda: {"ok": True, "version": VERSION, "secUserAgent": bool(SEC_UA)},
+                "/api/health": lambda: {"ok": True, "version": VERSION, "secUserAgent": bool(SEC_UA), "hosted": HOSTED},
                 "/api/history": lambda: history(sym(), "max" if qs.get("range") == "max" else "10y"),
                 "/api/quotes": lambda: quotes(sym_list("syms", 40)),
                 "/api/intraday": lambda: intraday(sym(), "5D" if (qs.get("tf") or "").upper() == "5D" else "1D"),
@@ -2019,26 +2042,33 @@ def clear_screen():
 
 def main():
     clear_screen()
-    how = resolve_sec_ua()
+    how = resolve_sec_ua(interactive=not HOSTED)
     threading.Thread(target=warm_caches, daemon=True).start()
     srv, port = None, PORT
-    for p in range(PORT, PORT + 10):
+    # a hosting service assigns one exact port; locally the next 9 are tried if it's busy
+    tries = [PORT] if os.environ.get("PORT") else range(PORT, PORT + 10)
+    for p in tries:
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            srv = ThreadingHTTPServer((HOST, p), Handler)
             port = p
             break
         except OSError:
             continue
     if not srv:
-        sys.exit(f"No free port between {PORT} and {PORT + 9}")
-    url = f"http://127.0.0.1:{port}/"
-    log(f"Market terminal running at {url}  (Ctrl+C to stop)")
+        sys.exit(f"No free port between {PORT} and {PORT + 9}" if len(tries) > 1 else f"Port {PORT} is not available")
+    url = f"http://{'127.0.0.1' if HOST in ('0.0.0.0', '::') else HOST}:{port}/"
+    if HOST in ("0.0.0.0", "::"):
+        log(f"Market terminal listening on all interfaces, port {port}" + (" (hosted)" if HOSTED else ""))
+    else:
+        log(f"Market terminal running at {url}  (Ctrl+C to stop)")
     log(f"Disk cache: {CACHE.root or 'disabled'}")
     if SEC_UA:
         log(f"SEC EDGAR identity: {SEC_UA}  (from {how}; change it in {CONFIG_FILE} or with SEC_USER_AGENT)")
     else:
         log('SEC EDGAR needs a name and email: run with SEC_USER_AGENT="Your Name you@email.com" so FA, CF and INS work.')
-    if "--no-browser" not in sys.argv:
+    if NO_SCREENER_JOB:
+        log("Screener background download is off (hosted or NO_SCREENER_JOB set)")
+    if "--no-browser" not in sys.argv and not HOSTED and HOST not in ("0.0.0.0", "::"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
