@@ -1,11 +1,14 @@
 # BloombergTerminal
 
 A keyboard-first, Bloomberg-style market workstation that runs in your browser. It covers stocks,
-ETFs, indices, currencies, commodities, futures, crypto, rates and the economy with real data, with no API
-keys, no accounts and nothing to install beyond Python 3.
+ETFs, indices, currencies, commodities, crypto, rates and the economy with real data, with no API
+keys and no accounts.
+
+**Live version:** [bloombergterminal.onrender.com](https://bloombergterminal.onrender.com), nothing to
+install. You can also run it on your own computer with Python 3 (see [Quick start](#quick-start)).
 
 - `market-terminal.html`: the whole UI in one self-contained file (React and charts bundled in, no CDN)
-- `terminal_server.py`: a small local helper, Python standard library only (plus the `curl` that ships with macOS, Windows 10+ and Linux, used for FRED), that fetches and caches the data
+- `terminal_server.py`: a small helper, Python standard library only (plus the `curl` that ships with macOS, Windows 10+ and Linux, used for FRED), that fetches and caches the data
 
 ## Quick start
 
@@ -36,6 +39,23 @@ If you open `market-terminal.html` directly, without the server, it runs in **si
 prices come from a seeded local engine so charts, comparisons and the ETF screen still work offline,
 and the tabs that need real data say so.
 
+## Live version vs running it locally
+
+The [live version](https://bloombergterminal.onrender.com) runs the same code on Render's free plan,
+with a few differences:
+
+- **The first visit can take about a minute.** The server sleeps after 15 minutes without visitors and
+  wakes on the next visit.
+- **The first load after waking is slower.** The cache resets whenever the server sleeps or restarts,
+  so it downloads everything again.
+- **The screener is lighter.** Prices, P/E, yield and other quote fields work, but growth, margins,
+  ROE and analyst data aren't downloaded there. Run it locally for the full screener.
+- **ETF fund sizes come from Yahoo.** ETF Database refuses cloud servers, so Yahoo's figures are used.
+  For Vanguard ETFs these cover the whole fund including its mutual-fund share classes, which can lift
+  Vanguard funds higher in the ETF themes ranking (and the watchlist's ETF row) than they'd be locally.
+
+Your portfolio and settings are saved in your own browser, so other visitors never see them.
+
 ## Data sources
 
 | Data | Source | Notes |
@@ -43,12 +63,11 @@ and the tabs that need real data say so.
 | Prices, 10-year daily history, dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
 | Ticker search | Yahoo Finance search | Powers the command-line suggestions |
 | Headlines | Yahoo Finance per-symbol RSS | |
-| ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does |
+| ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does (from Yahoo's token endpoint, or a quote page if that's refused) |
 | ETF assets, expense ratios, yields; crypto market caps; screener prices and multiples | Yahoo Finance batch quote | |
-| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day |
-| Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched |
-| Futures curves | Yahoo Finance, one request per listed contract month | Delayed settlement prices |
-| S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged |
+| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day. Off on the live version |
+| Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched (always the case on the live version) |
+| S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
 | Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
@@ -82,7 +101,7 @@ Click any row in any table to open that security.
   yearly cost per $10K, AUM, yield, NAV premium/discount, returns vs category and S&P 500 out to since
   inception, risk vs category, allocation, sectors, bond duration and credit, top holdings.
 - **Chart:** candles or line, 1 day to 10 years, moving averages, Bollinger bands, log scale, volume /
-  RSI / MACD panel.
+  RSI / MACD panel, and earnings, dividend and split markers.
 - **Financials:** income statement, balance sheet and cash flow for 5 fiscal years plus TTM, with
   growth rates and margins.
 - **Analysts:** consensus rating and how it changed, price targets on a chart, every rating change,
@@ -176,7 +195,7 @@ npm test          # JS analytics tests + Python server tests (no network)
 | Path | Contents |
 |---|---|
 | `src/main.jsx` | App shell: the five screens, command router, keyboard, persistence |
-| `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, …) |
+| `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, `Screener.jsx`, …) |
 | `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), command parser, defaults (`universe.js`), simulator |
 | `tests/` | `analytics.test.mjs` and `test_server.py` |
 
@@ -192,17 +211,20 @@ npm test          # JS analytics tests + Python server tests (no network)
 - SEC data covers U.S. filers. ETFs, indices, FX and most foreign listings have no statements.
 - The Treasury curve and FRED series are end of day or lower frequency.
 - Anything that fails to load is labelled **SIM** wherever it appears, never silently mixed in.
+- The live version sleeps when idle, starts each wake-up with an empty cache, and skips the
+  screener's fundamentals (see [Live version vs running it locally](#live-version-vs-running-it-locally)).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Bottom bar says `SIMULATED PRICES` | Open the page through `http://127.0.0.1:8765`, not by double-clicking the file. |
+| Bottom bar says `SIMULATED PRICES` | Locally: open the page through `http://127.0.0.1:8765`, not by double-clicking the file. On the live version: the server may still be waking up, so wait a minute and reload. |
 | `NO DATA FOR XYZ` | Check the Yahoo symbol format, for example `BRK-B`, `^GSPC` or `EURUSD=X`. |
 | SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
 | `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |
-| Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token or changed the endpoint. Restart the server; it fetches a new token. |
+| Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token. The log line `Yahoo session token unavailable (…)` shows what Yahoo answered at each step; the server waits a minute, then tries again. Restarting also fetches a new token. |
 | Economy tab says FRED unavailable | The server switches to your system `curl` automatically; the log shows `FRED accepted curl with …` when it works. If it says FRED is refusing connections, run `curl -sS --http1.1 "https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE" \| head -3`: if that prints data, restart the server; if not, FRED is down or blocking your network, so try later. |
+| Live version takes about a minute to open | Normal: the server sleeps after 15 minutes without visitors and wakes on the next visit. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. Try `REFRESH` later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then `LIVE ON`. |
 
