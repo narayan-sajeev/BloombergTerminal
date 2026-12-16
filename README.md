@@ -48,8 +48,10 @@ with a few differences:
   wakes on the next visit.
 - **The first load after waking is slower.** The cache resets whenever the server sleeps or restarts,
   so it downloads everything again.
-- **The screener is lighter.** Prices, P/E, yield and other quote fields work, but growth, margins,
-  ROE and analyst data aren't downloaded there. Run it locally for the full screener.
+- **Screener fundamentals are refreshed daily.** Growth, margins, ROE and analyst data come from a
+  snapshot that a GitHub Actions job takes every weekday after the U.S. close (see
+  [Daily screener snapshot](#daily-screener-snapshot)), so they can be up to a day old. Prices, P/E
+  and yield are live, as locally.
 - **ETF fund sizes come from Yahoo.** ETF Database refuses cloud servers, so Yahoo's figures are used.
   For Vanguard ETFs these cover the whole fund including its mutual-fund share classes, which can lift
   Vanguard funds higher in the ETF themes ranking (and the watchlist's ETF row) than they'd be locally.
@@ -65,7 +67,7 @@ Your portfolio and settings are saved in your own browser, so other visitors nev
 | Headlines | Yahoo Finance per-symbol RSS | |
 | ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does (from Yahoo's token endpoint, or a quote page if that's refused) |
 | ETF assets, expense ratios, yields; crypto market caps; screener prices and multiples | Yahoo Finance batch quote | |
-| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day. Off on the live version |
+| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day. The live version reads a daily snapshot instead (see below) |
 | Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched (always the case on the live version) |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
@@ -184,6 +186,15 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 - **Risk:** risk contribution uses the Euler decomposition, so contributions sum to total volatility.
   Scenarios scale each holding by its beta to SPY.
 
+## Daily screener snapshot
+
+Downloading growth, margins and analyst data takes one request per company, about 500 in all, which
+is too much for the live version to do at every wake-up. Instead, `.github/workflows/screener-data.yml`
+runs `scripts/screener_snapshot.py` every weekday at 22:30 UTC. It saves the results as `screener.json`
+on the repo's `data` branch, replacing the previous snapshot, and the live server reads it from there
+(`SCREENER_DATA_URL`). If fewer than 60% of companies can be fetched, nothing is published and the
+previous snapshot stays. To refresh it by hand: **Actions** tab → **Screener data** → **Run workflow**.
+
 ## Development
 
 ```bash
@@ -198,6 +209,7 @@ npm test          # JS analytics tests + Python server tests (no network)
 | `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, `Screener.jsx`, …) |
 | `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), command parser, defaults (`universe.js`), simulator |
 | `tests/` | `analytics.test.mjs` and `test_server.py` |
+| `scripts/screener_snapshot.py`, `.github/workflows/screener-data.yml` | The daily screener snapshot for the live version |
 
 ## Known limits
 
@@ -211,8 +223,8 @@ npm test          # JS analytics tests + Python server tests (no network)
 - SEC data covers U.S. filers. ETFs, indices, FX and most foreign listings have no statements.
 - The Treasury curve and FRED series are end of day or lower frequency.
 - Anything that fails to load is labelled **SIM** wherever it appears, never silently mixed in.
-- The live version sleeps when idle, starts each wake-up with an empty cache, and skips the
-  screener's fundamentals (see [Live version vs running it locally](#live-version-vs-running-it-locally)).
+- The live version sleeps when idle, starts each wake-up with an empty cache, and uses screener
+  fundamentals up to a day old (see [Live version vs running it locally](#live-version-vs-running-it-locally)).
 
 ## Troubleshooting
 
