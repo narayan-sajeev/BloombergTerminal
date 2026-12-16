@@ -151,6 +151,7 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | `ESC` or `/` | Focus the command line (`ESC` also closes pop-ups) |
 | `↑` / `↓` | Command history (or move through the watchlist when it's focused) |
 | `TAB` | Complete the first suggestion |
+| A tab's number, then `Enter` | Open that tab of the current screen (tabs are numbered `1) OVERVIEW  2) CHART …`) |
 | `F1`–`F5` | Help · Markets · ETFs · Portfolio · Refresh |
 | `◀` `▶`, `Alt+←` `Alt+→`, browser buttons or trackpad swipe | Back / forward through screens, securities and tabs |
 | Click and drag on a chart | Measure the change between two points: the range is highlighted and a label shows the change, % change (annualized over a year or more), and high/low on price charts |

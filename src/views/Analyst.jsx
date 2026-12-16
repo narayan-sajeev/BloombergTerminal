@@ -48,7 +48,7 @@ export function ANRView({ sym, tick }) {
   const cur = a.trend.find((t) => t.period === '0m') || a.trend[0], tot = cur ? cur.sb + cur.b + cur.h + cur.s + cur.ss : 0;
   const score = (t) => { const n = t.sb + t.b + t.h + t.s + t.ss; return n ? (t.sb + 2 * t.b + 3 * t.h + 4 * t.s + 5 * t.ss) / n : null; };
   const up = (t) => (t && px ? t / px - 1 : null);
-  const seg = [['sb', 'STRONG BUY', '#00CC44'], ['b', 'BUY', '#66E066'], ['h', 'HOLD', '#888'], ['s', 'SELL', '#FF7744'], ['ss', 'STRONG SELL', '#FF3333']];
+  const seg = [['sb', 'STRONG BUY', '#00CC44'], ['b', 'BUY', '#66E066'], ['h', 'HOLD', '#888'], ['s', 'SELL', '#FF7744'], ['ss', 'STRONG SELL', '#FF433D']];
   const pct = a.mean ? ((a.mean - 1) / 4) * 100 : null;
   EXP.view = () => ({ name: 'ANR_' + sym, header: ['date', 'firm', 'action', 'from', 'to', 'pt_prior', 'pt'], rows: a.actions.map((x) => [x.date, x.firm, x.action, x.from, x.to, x.ptPrior, x.pt]) });
   const PERIOD = { '0m': 'THIS MONTH', '-1m': '1 MONTH AGO', '-2m': '2 MONTHS AGO', '-3m': '3 MONTHS AGO' };

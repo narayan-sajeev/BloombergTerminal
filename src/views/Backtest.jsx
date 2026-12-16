@@ -26,7 +26,7 @@ export function BacktestPane({ bt, setBt, mode, setMode, tick }) {
     drawLines(ctx, W, H, hv, {
       x: R.dates, zero: true, yFmt: (v) => v.toFixed(Math.abs(v) < 10 ? 1 : 0) + '%', title: dd ? 'DRAWDOWN FROM PEAK' : 'CUMULATIVE RETURN',
       series: [
-        { name: 'B&H', color: dd ? C.dn : C.white, v: dd ? R.B.dd : R.cumB, width: 1, fill: dd ? 'rgba(255,51,51,.15)' : null },
+        { name: 'B&H', color: dd ? C.dn : C.white, v: dd ? R.B.dd : R.cumB, width: 1, fill: dd ? 'rgba(255,67,61,.15)' : null },
         { name: 'STRAT', color: C.amber, v: dd ? R.S.dd : R.cumS, width: 1.5 },
       ],
     });

@@ -4,8 +4,8 @@ import { fx, fbig, fpct, MON } from './format.js';
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const C = {
-  amber: '#FF9900', white: '#FFFFFF', gray: '#666666', up: '#00FF00', dn: '#FF3333', grid: '#161616', axis: '#333333',
-  s50: '#33CCFF', s200: '#CC66FF', bb: '#8A8A8A', series: ['#FF9900', '#FFFFFF', '#33CCFF', '#CC66FF', '#FFD34D', '#66E0A3'],
+  amber: '#FB8B1E', white: '#FFFFFF', gray: '#666666', up: '#31D86A', dn: '#FF433D', grid: '#161616', axis: '#333333',
+  s50: '#33CCFF', s200: '#CC66FF', bb: '#8A8A8A', series: ['#FB8B1E', '#FFFFFF', '#33CCFF', '#CC66FF', '#FFD34D', '#66E0A3'],
 };
 
 export function niceTicks(lo, hi, n) {
@@ -195,7 +195,7 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     ctx.strokeStyle = C.amber; ctx.lineWidth = 1.5; ctx.stroke();
     ctx.lineTo(X(n - 1), padT + prH); ctx.lineTo(X(0), padT + prH); ctx.closePath();
     const g = ctx.createLinearGradient(0, padT, 0, padT + prH);
-    g.addColorStop(0, 'rgba(255,153,0,.22)'); g.addColorStop(1, 'rgba(255,153,0,0)');
+    g.addColorStop(0, 'rgba(251,139,30,.22)'); g.addColorStop(1, 'rgba(251,139,30,0)');
     ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 1;
   }
   const xs = bars.map((_, i) => X(i));
@@ -208,7 +208,7 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     const bw = Math.max(1, step * 0.7);
     for (let i = 0; i < n; i++) {
       const b = bars[i], h = mv ? (b.v / mv) * (lH - 3) : 0;
-      ctx.fillStyle = b.c >= b.o ? 'rgba(0,255,0,.32)' : 'rgba(255,51,51,.32)'; ctx.fillRect(X(i) - bw / 2, lT + lH - h, bw, h);
+      ctx.fillStyle = b.c >= b.o ? 'rgba(49,216,106,.32)' : 'rgba(255,67,61,.32)'; ctx.fillRect(X(i) - bw / 2, lT + lH - h, bw, h);
     }
     ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText('VOL ' + fbig(mv), W - padR + 6, lT + 8);
   } else if (lower === 'RSI') {
@@ -223,14 +223,14 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     a = a || 1;
     const Ym = (v) => lT + lH / 2 - (v / a) * (lH / 2 - 2), bw = Math.max(1, step * 0.7);
     hline(ctx, padL, W - padR, Ym(0), '#3a3a3a');
-    for (let i = 0; i < n; i++) { const v = m.hist[i]; ctx.fillStyle = v >= 0 ? 'rgba(0,255,0,.4)' : 'rgba(255,51,51,.4)'; ctx.fillRect(X(i) - bw / 2, Math.min(Ym(0), Ym(v)), bw, Math.abs(Ym(v) - Ym(0))); }
+    for (let i = 0; i < n; i++) { const v = m.hist[i]; ctx.fillStyle = v >= 0 ? 'rgba(49,216,106,.4)' : 'rgba(255,67,61,.4)'; ctx.fillRect(X(i) - bw / 2, Math.min(Ym(0), Ym(v)), bw, Math.abs(Ym(v) - Ym(0))); }
     polyline(ctx, xs, m.line.map(Ym), C.amber, 1.1); polyline(ctx, xs, m.signal.map(Ym), C.white, 1);
     ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText('MACD 12/26/9', W - padR + 6, lT + 8);
   }
 
   // last price tag
   const last = bars[n - 1].c, prevC = D.prevClose ?? bars[0].o, ly = Y(last);
-  hline(ctx, padL, W - padR, ly, 'rgba(255,153,0,.5)', [3, 3]);
+  hline(ctx, padL, W - padR, ly, 'rgba(251,139,30,.5)', [3, 3]);
   priceTag(ctx, W - padR + 1, ly, padR - 2, fx(last, dp), last >= prevC ? C.up : C.dn, '#000');
 
   // event markers; hovering one shows its details instead of the crosshair
@@ -379,7 +379,7 @@ export function drawLines(ctx, W, H, hv, cfg0) {
   }
   ctx.strokeStyle = C.axis; ctx.strokeRect(padL + 0.5, padT + 0.5, pw, ph);
   if (cfg.zero && lo < 0 && hi > 0) hline(ctx, padL, W - padR, Y(0), '#555');
-  if (cfg.vline != null) { const vx = padL + ((cfg.vline - x0) / ((x1 - x0) || 1)) * pw; ctx.strokeStyle = 'rgba(255,153,0,.6)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(vx, padT); ctx.lineTo(vx, padT + ph); ctx.stroke(); ctx.setLineDash([]); }
+  if (cfg.vline != null) { const vx = padL + ((cfg.vline - x0) / ((x1 - x0) || 1)) * pw; ctx.strokeStyle = 'rgba(251,139,30,.6)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(vx, padT); ctx.lineTo(vx, padT + ph); ctx.stroke(); ctx.setLineDash([]); }
   const xs = cfg.x.map((_, i) => X(i));
   for (const s of cfg.series) {
     if (s.fill) {

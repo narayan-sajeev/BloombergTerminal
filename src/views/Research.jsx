@@ -64,7 +64,7 @@ export function ECOView({ tick }) {
                   <tr className={'click' + (d.id === sel ? ' sel' : '')} onClick={() => setSel(d.id)}>
                     <td className="l w">{d.name}</td><td className="b">{fmtV(d, last)}</td><td className="dim">{fmtV(d, prev)}</td>
                     <td className={cls(last - prev)}>{last == null || prev == null ? '—' : fsg(last - prev, 2)}</td><td className="dim">{n ? dateLabel(s.dates[n - 1]) : '—'}</td>
-                    <td className="l" style={{ width: 90 }}>{s && <Spark vals={s.v.slice(-24)} h={16} color="#FF9900" />}</td>
+                    <td className="l" style={{ width: 90 }}>{s && <Spark vals={s.v.slice(-24)} h={16} color="#FB8B1E" />}</td>
                   </tr>
                 </React.Fragment>
               );

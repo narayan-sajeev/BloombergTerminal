@@ -146,4 +146,3 @@ export function SCRView({ onPick }) {
     </div>
   );
 }
-

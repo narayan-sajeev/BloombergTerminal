@@ -76,7 +76,7 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, bt
   return (
     <div className="fill">
       <div className="sech">
-        <span className="amb b big">{sym}</span><span className="w ell" style={{ maxWidth: 320 }}>{m.name}</span>
+        <span className="amb b big">{sym}{/^[A-Z0-9-]+$/.test(sym) && (m.type === 'EQUITY' || m.type === 'ETF') ? ' US Equity' : { INDEX: ' Index', RATE: ' Index', FX: ' Curncy', CRYPTO: ' Curncy', FUT: ' Comdty' }[m.type] || ''}</span><span className="w ell" style={{ maxWidth: 320 }}>{m.name}</span>
         <span className="w b">{fx(q.last, dp)}</span><span className={cls(q.chg)}>{fsg(q.chg, dp)} ({fpct(q.pct)})</span>
         <span className="mut">{m.type}{m.exch ? ' · ' + m.exch : ''}</span>
         <span className="sp" />
@@ -381,7 +381,14 @@ function App() {
   }, [q0, focus]);
   const fnMatches = q0 ? HINTS.filter((h) => h[0].startsWith(q0.split(' ')[0]) && h[0] !== q0).slice(0, 5) : [];
   const onKey = (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); run(cmd); setCmd(''); setHIdx(-1); setShowH(false); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // Numbered menus: a tab's number (shown as "1) OVERVIEW  2) CHART …") opens that tab of the current screen.
+      const n = /^\d{1,2}$/.test(cmd.trim()) ? +cmd.trim() : 0;
+      const tabEls = n ? document.querySelectorAll('.p-work .tabs .tab') : [];
+      if (n >= 1 && n <= tabEls.length) tabEls[n - 1].click(); else run(cmd);
+      setCmd(''); setHIdx(-1); setShowH(false);
+    }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!hist.length) return; const ni = hIdx < 0 ? hist.length - 1 : Math.max(0, hIdx - 1); setHIdx(ni); setCmd(hist[ni]); setShowH(false); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (hIdx < 0) return; const ni = hIdx + 1; if (ni >= hist.length) { setHIdx(-1); setCmd(''); } else { setHIdx(ni); setCmd(hist[ni]); } }
     else if (e.key === 'Tab') { e.preventDefault(); const pick = search[0] ? search[0].sym : fnMatches[0] ? fnMatches[0][0] + ' ' : null; if (pick) setCmd(pick); }
