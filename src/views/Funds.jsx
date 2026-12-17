@@ -218,7 +218,7 @@ function Quilt({ rows, onPick }) {
 }
 
 function GrowthMany({ rows, opts }) {
-  const [per0, setPer] = useState('MAX'), [log, setLog] = useState(false);
+  const [per0, setPer] = useState('MAX');
   const per = per0 === 'MAX' || opts.includes(per0) ? per0 : 'MAX';
   const g = useMemo(() => {
     const have = rows.filter((r) => r.pts);
@@ -230,10 +230,10 @@ function GrowthMany({ rows, opts }) {
     const series = inRange.map((r, i) => { const mp = new Map(sets[i].map((p) => [p.t, p.v])); let lastV = null; return { name: r.sym, color: PAL(rows.indexOf(r)), v: dates.map((d) => (mp.has(d) ? (lastV = mp.get(d)) : lastV)) }; });
     return { dates, series, excluded: have.filter((r) => r.pts[0].t > from).map((r) => r.sym) };
   }, [rows, per]);
-  const draw = useCallback((ctx, W, H, hv) => g && drawLines(ctx, W, H, hv, { x: g.dates, log, yFmt: (v) => '$' + fbig(v, 1), series: g.series, title: 'GROWTH OF $10,000 (total return)' }), [g, log]);
+  const draw = useCallback((ctx, W, H, hv) => g && drawLines(ctx, W, H, hv, { x: g.dates, yFmt: (v) => '$' + fbig(v, 1), series: g.series, title: 'GROWTH OF $10,000 (total return)' }), [g]);
   return (
     <div className="fill">
-      <div className="sub"><Seg opts={[['MAX', 'COMMON HISTORY'], ...opts]} val={per} set={setPer} /><Seg opts={[[false, 'LINEAR'], [true, 'LOG']]} val={log} set={setLog} title="Linear by default; log scale shows equal % moves as equal heights, useful over long periods" />{g && g.dates.length > 0 && <span className="mut">from {dateLabel(g.dates[0])}</span>}<span className="sp" />{g && g.excluded.length > 0 && <span className="mut">younger than {per}, left out: {g.excluded.join(' ')}</span>}</div>
+      <div className="sub"><Seg opts={[['MAX', 'COMMON HISTORY'], ...opts]} val={per} set={setPer} />{g && g.dates.length > 0 && <span className="mut">from {dateLabel(g.dates[0])}</span>}<span className="sp" />{g && g.excluded.length > 0 && <span className="mut">younger than {per}, left out: {g.excluded.join(' ')}</span>}</div>
       <Canvas draw={draw} minH={240} />
     </div>
   );
@@ -257,7 +257,7 @@ const TR_KEYS = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', '10Y', '15Y', '20Y',
 const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) return; if (bi < 0 || (dir > 0 ? v > vals[bi] : v < vals[bi])) bi = i; }); return vals.filter((v) => v != null).length > 1 ? bi : -1; };
 
 export function COMPView({ syms, tab0, note, onPick, tick }) {
-  const [tab, setTab] = useState(tab0 || 'SUMMARY'), [per, setPer] = useState('MAX'), [log, setLog] = useState(false), [roll, setRoll] = useState('3Y');
+  const [tab, setTab] = useState(tab0 || 'SUMMARY'), [per, setPer] = useState('MAX'), [roll, setRoll] = useState('3Y');
   const st = useAsync(async () => {
     const all = [...new Set([...syms, BENCH])], errs = [];
     await Promise.all(all.map((s) => ensureMax(s).catch((e) => errs.push(`${s}: ${e.message}`))));
@@ -301,12 +301,12 @@ export function COMPView({ syms, tab0, note, onPick, tick }) {
       </Head>
       {['SUMMARY', 'GROWTH', 'DRAWDOWN'].includes(tabE) && <div className="sub"><span className="mut">{tabE === 'SUMMARY' ? 'RISK STATISTICS OVER' : 'PERIOD'}</span>{perOpts.length > 1 && <Seg opts={perOpts} val={perE} set={setPer} />}
         <span className="mut">{dateLabel(D.start)} → {dateLabel(D.last)} ({yearsBetween(D.start, D.last).toFixed(1)} yrs){D.shortWindow ? ` · limited by the youngest fund (from ${dateLabel(D.common)})` : ''}</span>
-        {tabE === 'GROWTH' && <><span className="sp" /><Seg opts={[[false, 'LINEAR'], [true, 'LOG']]} val={log} set={setLog} title="Linear by default; log scale shows equal % moves as equal heights, useful over long periods" /></>}</div>}
+        </div>}
     </>
   );
   let body;
   if (tabE === 'SUMMARY') body = <CompSummary syms={syms} D={D} />;
-  else if (tabE === 'GROWTH') body = <CompGrowth syms={syms} D={D} log={log} />;
+  else if (tabE === 'GROWTH') body = <CompGrowth syms={syms} D={D} />;
   else if (tabE === 'ANNUAL') body = <CompAnnual syms={syms} D={D} />;
   else if (tabE === 'ROLLING') body = <CompRolling syms={syms} D={D} roll={rollE} setRoll={setRoll} opts={rollOpts} />;
   else if (tabE === 'DRAWDOWN') body = <CompDrawdown syms={syms} D={D} />;
@@ -368,9 +368,9 @@ function onGrid(syms, D, from, map) {
   return { dates: base, series: syms.map((s, i) => { const pts = map(D.ser[s], s), mp = new Map(pts.map((p) => [p.t, p.v])); let last = null; return { name: s, color: PAL(i), v: base.map((d) => (mp.has(d) ? (last = mp.get(d)) : last)) }; }) };
 }
 
-function CompGrowth({ syms, D, log }) {
+function CompGrowth({ syms, D }) {
   const g = useMemo(() => onGrid(syms, D, D.start, (s) => rebase(s, D.start, 1e4)), [D, syms]);
-  const draw = useCallback((ctx, W, H, hv) => drawLines(ctx, W, H, hv, { x: g.dates, log, yFmt: (v) => '$' + fbig(v, 1), series: g.series, title: `GROWTH OF $10,000 FROM ${dateLabel(D.start)} · dividends reinvested` }), [g, log, D.start]);
+  const draw = useCallback((ctx, W, H, hv) => drawLines(ctx, W, H, hv, { x: g.dates, yFmt: (v) => '$' + fbig(v, 1), series: g.series, title: `GROWTH OF $10,000 FROM ${dateLabel(D.start)} · dividends reinvested` }), [g, D.start]);
   const ends = g.series.map((s) => s.v[s.v.length - 1]), yrs = yearsBetween(D.start, D.last);
   return (
     <div className="fill">
@@ -518,9 +518,8 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
   const shown = ann.slice(-12);
   const drawAnn = useCallback((ctx, W, H, hv) => drawBars(ctx, W, H, hv, { labels: shown.map((y) => String(y.year).slice(2) + (y.ytd ? '*' : '')), yFmt: (v) => v.toFixed(0) + '%',
     series: [{ name: sym, color: C.amber, v: shown.map((y) => y.ret * 100) }, ...(Object.keys(catAnn).length ? [{ name: 'CATEGORY', color: '#888', v: shown.map((y) => (catAnn[y.year] == null ? null : catAnn[y.year] * 100)) }] : []), { name: BENCH, color: C.white, v: shown.map((y) => (bAnn[y.year] == null ? null : bAnn[y.year] * 100)) }] }), [shown, sym]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [gLog, setGLog] = useState(false);
   const growth = useMemo(() => (pts ? pts.map((x) => x.v / pts[0].v * 1e4) : null), [pts && pts.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drawG = useCallback((ctx, W, H, hv) => pts && drawLines(ctx, W, H, hv, { x: pts.map((x) => x.t), log: gLog, legend: false, yFmt: (v) => '$' + fbig(v, 1), series: [{ name: sym, color: C.amber, v: growth, width: 1.4 }] }), [growth, gLog]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawG = useCallback((ctx, W, H, hv) => pts && drawLines(ctx, W, H, hv, { x: pts.map((x) => x.t), legend: false, yFmt: (v) => '$' + fbig(v, 1), series: [{ name: sym, color: C.amber, v: growth, width: 1.4 }] }), [growth]); // eslint-disable-line react-hooks/exhaustive-deps
   const yrsLive = pts ? yearsBetween(pts[0].t, pts[pts.length - 1].t) : null;
   EXP.view = () => ({ name: 'DES_' + sym, header: ['period', 'fund_ann', BENCH], rows: TR_KEYS.map((k) => [k, tr[k] ? annOr(tr[k]) : null, btr[k] ? annOr(btr[k]) : null]) });
 
@@ -570,7 +569,7 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
           <div className="kvh">TOP HOLDINGS {fund && fund.holdings.length ? `· ${frac(fund.holdings.reduce((a, h) => a + h.w, 0), 1)} of assets` : ''}</div>
           {fund && fund.holdings.length ? <div className="tsc"><table className="t"><tbody>{fund.holdings.map((h, k) => (
             <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb">{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 160 }}>{h.name}</td><td>{frac(h.w, 2)}</td></tr>))}</tbody></table></div> : <div className="mut">{fund ? 'Not published' : '—'}</div>}
-          <div className="kvh" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>GROWTH OF $10K SINCE INCEPTION<span className="sp" /><button className={'btn' + (gLog ? ' on' : '')} onClick={() => setGLog((v) => !v)} title="Log scale: equal % moves as equal heights">LOG</button></div>
+          <div className="kvh">GROWTH OF $10K SINCE INCEPTION</div>
           {pts && <Canvas draw={drawG} minH={110} />}
         </div>
       </div>

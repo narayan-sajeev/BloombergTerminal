@@ -76,7 +76,6 @@ export function prefetchSecurity(sym) {
       [`ins:${sym}`, () => cachedApi(`/api/insiders?sym=${enc}`, 3600e3, 90000)],
     );
   }
-  if (t === 'EQUITY' || t === 'ETF' || t === 'INDEX') tasks.push([`opt:${sym}`, () => cachedApi(`/api/options?sym=${enc}`, 50e3, 40000)]);
   add(tasks, true);
 }
 

@@ -1,6 +1,6 @@
 // Deterministic simulated market, used only when the local data server isn't running.
 // Every series is seeded by its symbol, so the same ticker gives the same history on the same day.
-import { mean, std, bsm, atmIV, maxPain } from './analytics.js';
+import { mean, std } from './analytics.js';
 import { nyParts, sessionInfo } from './format.js';
 import { SECTOR_PROFILE } from './universe.js';
 
@@ -140,39 +140,6 @@ export function simFin(sym, m) {
   };
 }
 
-/** Modeled option chains around spot S (Black-Scholes on a skewed vol smile). */
-export function simChain(sym, S, vol, r) {
-  const base = Date.UTC(NY0.y, NY0.m - 1, NY0.d), exps = [];
-  for (let k = 1; k <= 400 && exps.length < 9; k++) {
-    const d = new Date(base + k * 864e5);
-    if (d.getUTCDay() !== 5) continue;
-    const dd = d.getUTCDate(), monthly = dd >= 15 && dd <= 21;
-    if (k <= 28 || monthly) exps.push({ ds: d.toISOString().slice(0, 10), days: k, monthly });
-  }
-  const step = S < 25 ? 0.5 : S < 100 ? 1 : S < 250 ? 2.5 : S < 600 ? 5 : S < 1500 ? 10 : S < 5000 ? 25 : S < 20000 ? 50 : 250;
-  const atm = Math.round(S / step) * step, iv0 = vol * (0.92 + 0.16 * rng('IV:' + sym)());
-  return exps.map((ex) => {
-    const T = Math.max(ex.days, 0.5) / 365, term = 1 + 0.06 * (Math.sqrt(T) - 0.35), R = rng('OI:' + sym + ex.ds), rows = [];
-    for (let k = -20; k <= 20; k++) {
-      const K = +(atm + k * step).toFixed(2);
-      if (K <= 0) continue;
-      const mny = Math.log(K / S), iv = Math.max(0.05, iv0 * term * (1 - 0.9 * mny + 2.2 * mny * mny));
-      const side = (call) => {
-        const g = bsm(S, K, T, r, 0, iv, call), sp = Math.max(0.01, g.price * 0.025 + 0.02);
-        const w = Math.exp(-((mny / (0.07 * Math.sqrt(T / 0.08 + 1))) ** 2));
-        const oi = Math.round(4000 * (0.15 + w) * (0.4 + R()) * (call ? 1 : 0.85));
-        return { bid: Math.max(0, g.price - sp / 2), ask: g.price + sp / 2, last: Math.max(0.01, g.price * (1 + 0.03 * gauss(R))),
-          iv: iv * 100, vol: Math.round(oi * (0.05 + 0.3 * R()) * w), oi, d: g.delta, g: g.gamma, t: g.theta, v: g.vega };
-      };
-      rows.push({ K, c: side(true), p: side(false) });
-    }
-    const tot = (s, f) => rows.reduce((a, x) => a + (x[s][f] || 0), 0);
-    return { ...ex, rows, atmIV: atmIV(rows, S), maxPain: maxPain(rows), coi: tot('c', 'oi'), poi: tot('p', 'oi'), cvol: tot('c', 'vol'), pvol: tot('p', 'vol') };
-  });
-}
-
-/** Modeled Treasury curve [3M, 6M, 2Y, 5Y, 10Y, 30Y] tied to the simulated 10-year yield. */
-const OFF0 = [0.2, 0.12, -0.18, -0.17, 0, 0.28], FRONT = [0.65, 0.6, 0.4, 0.15, 0, -0.05];
 export function simCurve(tnxBars, daysAgo) {
   const n = tnxBars.length, i = Math.max(0, n - 1 - daysAgo), ten = tnxBars[i].c, r = rng('YC:' + tnxBars[i].t);
   const k = Math.min(daysAgo, 504) / 252;

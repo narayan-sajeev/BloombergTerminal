@@ -115,25 +115,6 @@ class SecFundamentals(unittest.TestCase):
         self.assertEqual(txs[0]["shares"], 1000)
 
 
-class Options(unittest.TestCase):
-    def test_parse_cboe_and_max_pain(self):
-        today = dt.date(2026, 12, 14)
-        opts = []
-        for k, coi, poi in [(90, 10, 900), (100, 50, 50), (110, 900, 10)]:
-            opts.append({"option": f"SPY261218C{k * 1000:08d}", "iv": 0.2, "open_interest": coi, "volume": 1, "delta": 0.5})
-            opts.append({"option": f"SPY261218P{k * 1000:08d}", "iv": 0.3, "open_interest": poi, "volume": 2, "delta": -0.5})
-        opts.append({"option": "SPY261211C00100000", "iv": 0.2})  # expired, ignored
-        spot, exps = ts.parse_cboe({"data": {"current_price": 100, "options": opts}}, today)
-        self.assertEqual(spot, 100)
-        self.assertEqual(len(exps), 1)
-        e = exps[0]
-        self.assertEqual(e["days"], 4)
-        self.assertTrue(e["monthly"])
-        self.assertEqual(e["maxPain"], 100)
-        self.assertAlmostEqual(e["atmIV"], 25.0)
-        self.assertEqual(e["rows"][0]["c"]["iv"], 20.0)
-
-
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

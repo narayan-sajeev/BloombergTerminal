@@ -1,4 +1,4 @@
-// Pure analytics: returns, option math and long-horizon performance.
+// Pure analytics: returns and long-horizon performance.
 // No DOM or network access, so everything here is unit-tested in tests/analytics.test.mjs.
 
 export const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
@@ -56,93 +56,6 @@ export function calendarReturns(bars, field = 'c') {
 
 export const cagr = (first, last, years) =>
   first > 0 && last > 0 && years > 0 ? Math.pow(last / first, 1 / years) - 1 : null;
-
-// ---------------------------------------------------------------- options
-export function normCdf(x) {
-  const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989422804014327 * Math.exp(-x * x / 2);
-  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-  return x > 0 ? 1 - p : p;
-}
-export const normPdf = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
-
-/**
- * Black-Scholes-Merton with continuous dividend yield q.
- * theta is per calendar day; vega is per 1 vol point.
- */
-export function bsm(S, K, T, r, q, sigma, call) {
-  if (!(S > 0 && K > 0 && T > 0 && sigma > 0)) return null;
-  const sq = sigma * Math.sqrt(T), d1 = (Math.log(S / K) + (r - q + sigma * sigma / 2) * T) / sq, d2 = d1 - sq;
-  const df = Math.exp(-r * T), dq = Math.exp(-q * T), nd1 = normPdf(d1);
-  const price = call ? S * dq * normCdf(d1) - K * df * normCdf(d2) : K * df * normCdf(-d2) - S * dq * normCdf(-d1);
-  const delta = call ? dq * normCdf(d1) : dq * (normCdf(d1) - 1);
-  const gamma = (dq * nd1) / (S * sq);
-  const vega = (S * dq * nd1 * Math.sqrt(T)) / 100;
-  const base = -(S * dq * nd1 * sigma) / (2 * Math.sqrt(T));
-  const theta = (call ? base - r * K * df * normCdf(d2) + q * S * dq * normCdf(d1)
-    : base + r * K * df * normCdf(-d2) - q * S * dq * normCdf(-d1)) / 365;
-  return { price, delta, gamma, vega, theta };
-}
-
-/** Strike at which option holders' total payout is smallest. rows: [{K, c:{oi}, p:{oi}}] */
-export function maxPain(rows) {
-  let best = null;
-  for (const { K } of rows) {
-    let pain = 0;
-    for (const r of rows) {
-      if (r.c && r.c.oi) pain += r.c.oi * Math.max(0, K - r.K);
-      if (r.p && r.p.oi) pain += r.p.oi * Math.max(0, r.K - K);
-    }
-    if (!best || pain < best[0]) best = [pain, K];
-  }
-  return best ? best[1] : null;
-}
-
-/** Implied vol (percent) at the spot, interpolated between strikes from call/put averages. */
-export function atmIV(rows, S) {
-  const pts = rows.map((r) => {
-    const v = [r.c && r.c.iv, r.p && r.p.iv].filter((x) => x > 0);
-    return v.length ? [r.K, mean(v)] : null;
-  }).filter(Boolean).sort((a, b) => a[0] - b[0]);
-  if (!pts.length) return null;
-  for (let i = 1; i < pts.length; i++) {
-    const [k0, v0] = pts[i - 1], [k1, v1] = pts[i];
-    if (k0 <= S && S <= k1) return k1 > k0 ? v0 + ((v1 - v0) * (S - k0)) / (k1 - k0) : v0;
-  }
-  return pts.reduce((a, b) => (Math.abs(b[0] - S) < Math.abs(a[0] - S) ? b : a))[1];
-}
-
-/** Interpolate y at x along points sorted by x. */
-function interp(pts, x) {
-  const p = pts.filter((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])).sort((a, b) => a[0] - b[0]);
-  for (let i = 1; i < p.length; i++) {
-    if (p[i - 1][0] <= x && x <= p[i][0]) {
-      const [x0, y0] = p[i - 1], [x1, y1] = p[i];
-      return x1 > x0 ? y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) : y0;
-    }
-  }
-  return null;
-}
-
-/** Greeks for one side, preferring exchange-supplied values and filling gaps with BSM. */
-export function sideGreeks(o, S, K, T, r, q, call) {
-  if (!o) return null;
-  const g = o.iv > 0 ? bsm(S, K, T, r, q, o.iv / 100, call) : null;
-  const pick = (x, y) => (Number.isFinite(x) && x !== 0 ? x : y);
-  return { d: pick(o.d, g && g.delta), g: pick(o.g, g && g.gamma), t: pick(o.t, g && g.theta), v: pick(o.v, g && g.vega) };
-}
-
-/** 25-delta risk reversal skew in vol points: IV(25Δ put) − IV(25Δ call). */
-export function skew25(rows, S, T, r, q) {
-  const puts = [], calls = [];
-  for (const row of rows) {
-    if (row.p && row.p.iv > 0) { const g = sideGreeks(row.p, S, row.K, T, r, q, false); if (g && g.d != null) puts.push([g.d, row.p.iv]); }
-    if (row.c && row.c.iv > 0) { const g = sideGreeks(row.c, S, row.K, T, r, q, true); if (g && g.d != null) calls.push([g.d, row.c.iv]); }
-  }
-  const p = interp(puts, -0.25), c = interp(calls, 0.25);
-  return p != null && c != null ? p - c : null;
-}
-
-export const expectedMove = (S, ivPct, days) => (S > 0 && ivPct > 0 && days > 0 ? S * (ivPct / 100) * Math.sqrt(days / 365) : null);
 
 // ---------------------------------------------------------------- long-horizon performance (funds and comparisons)
 // A "series" is [{t: 'YYYY-MM-DD', v: number}] in date order, normally dividend-adjusted closes.

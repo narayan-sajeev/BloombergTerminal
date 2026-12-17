@@ -17,25 +17,6 @@ function bars(n = 600, seed = 1) {
   return out;
 }
 
-test('Black-Scholes matches textbook values (S=K=100, T=1, r=5%, σ=20%)', () => {
-  const c = A.bsm(100, 100, 1, 0.05, 0, 0.2, true), p = A.bsm(100, 100, 1, 0.05, 0, 0.2, false);
-  close(c.price, 10.4506, 1e-3); close(p.price, 5.5735, 1e-3);
-  close(c.delta, 0.6368, 1e-3); close(c.gamma, 0.018762, 1e-5);
-  close(c.vega, 0.37524, 1e-4); close(c.theta, -6.414 / 365, 1e-4);
-  close(c.price - p.price, 100 - 100 * Math.exp(-0.05), 1e-6); // put-call parity
-});
-
-test('Black-Scholes rejects invalid inputs', () => {
-  assert.equal(A.bsm(100, 100, 0, 0.05, 0, 0.2, true), null);
-  assert.equal(A.bsm(100, 100, 1, 0.05, 0, 0, true), null);
-});
-
-test('max pain and ATM IV', () => {
-  const rows = [90, 100, 110].map((K) => ({ K, c: { oi: K === 110 ? 1000 : 10, iv: 20 }, p: { oi: K === 90 ? 1000 : 10, iv: 30 } }));
-  assert.equal(A.maxPain(rows), 100);
-  close(A.atmIV(rows, 105), 25, 1e-9);
-});
-
 test('calendar returns chain correctly', () => {
   const b = [{ t: '2024-01-02', c: 100 }, { t: '2024-12-31', c: 110 }, { t: '2025-06-30', c: 121 }];
   const cr = A.calendarReturns(b);

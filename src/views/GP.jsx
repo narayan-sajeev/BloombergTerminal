@@ -1,9 +1,9 @@
 // Security > CHART tab: price chart with indicators.
 import React, { useMemo, useCallback, useEffect, useState } from 'react';
 import { getBars, getMeta, quote, dps, isLive, isSimSym, api, cachedApi, S, windowStart, simIntradaySeries, TFS } from '../lib/data.js';
-import { fx, fsg, fpct, cls } from '../lib/format.js';
+import { fx, fsg, fpct, cls, dateLabel } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
-import { Canvas, Head, Seg, Empty, usePan, useFullHistory, TOUCH } from '../ui.jsx';
+import { Canvas, Head, Seg, Empty, usePan, useFullHistory, useChartHintSeen, TOUCH } from '../ui.jsx';
 import { fullBars, fullEvents } from '../lib/funds.js';
 import { EXP } from '../lib/exporter.js';
 
@@ -126,6 +126,12 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const m = getMeta(sym), q = quote(sym), dp = dps(sym);
   const pr = D && D.bars.length > 1 ? (D.bars[D.bars.length - 1].c / (D.prevClose ?? D.bars[0].o) - 1) * 100 : null;
   const tog = (k, v) => setOpt((o) => ({ ...o, [k]: v ?? !o[k] }));
+  const hintSeen = useChartHintSeen();
+  // next earnings only when it's close: within three weeks covers the run-up when it starts to matter
+  // for the stock (and is never more than one report away); further out it's just a date on the calendar
+  const today = new Date().toISOString().slice(0, 10);
+  const earnDays = earnOk && earnOk.next && earnOk.next >= today ? Math.round((Date.parse(earnOk.next) - Date.parse(today)) / 864e5) : null;
+  const EARN_SOON_DAYS = 21;
   const hasVol = !!(D && D.bars.some((b) => b.v > 0)); // indices and currencies have no volume, so no toggle
   return (
     <div className="fill">
@@ -133,7 +139,6 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         <Seg opts={tfOpts} val={tf} set={onTf} />
         <span className="vsep" />
         <Seg opts={[['AUTO', 'AUTO'], ['CANDLE', 'CNDL'], ['LINE', 'LINE']]} val={opt.style} set={(v) => tog('style', v)} title="Chart style" />
-        <button className={'btn' + (opt.log ? ' on' : '')} onClick={() => tog('log')} title="Logarithmic price scale">LOG</button>
         <button className={'btn' + (opt.ev !== false && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('ev', opt.ev === false)} title="Earnings (E), dividend (D) and split (S) markers along the bottom of the chart; hover one for details">EVENTS</button>
         {hasVol && <button className={'btn' + (opt.vol !== false ? ' on' : '')} onClick={() => tog('vol', opt.vol === false)} title="Volume bars below the price">VOL</button>}
       </>}>
@@ -143,8 +148,8 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         {full && fh.err && <span className="neg" title={fh.err}>FULL HISTORY UNAVAILABLE · SHOWING 10Y</span>}
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
-        {earnOk && earnOk.next && earnOk.next >= new Date().toISOString().slice(0, 10) && <span className="mut" title="Next expected earnings release (Yahoo Finance)">NEXT EARNINGS <span className="amb">{earnOk.next}</span></span>}
-        {pan === 0 && onPan && (TOUCH
+        {earnDays != null && earnDays <= EARN_SOON_DAYS && <span className="mut" title="Next expected earnings release (Yahoo Finance); shown in the three weeks before it">EARNINGS <span className="amb">{dateLabel(earnOk.next)}</span> <span className="amb">{earnDays === 0 ? 'TODAY' : earnDays === 1 ? 'TOMORROW' : `IN ${earnDays} DAYS`}</span></span>}
+        {pan === 0 && onPan && !hintSeen && (TOUCH
           ? <span className="mut" title="Tap for prices, drag one finger to measure, drag two fingers sideways to move back and forward in time.">DRAG TO MEASURE · 2 FINGERS ⇆ TO PAN</span>
           : <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>)}
       </Head>

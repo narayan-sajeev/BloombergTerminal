@@ -75,7 +75,6 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time. Older filing pages are read too (up to 12), since heavy filers such as banks list under a year of filings in the main feed; those pages are kept on disk for a month |
 | Movers and the earnings calendar | Yahoo Finance batch quote for the S&P 500 (the screener's request, with volume and next earnings date) | Refreshed every 90 s; S&P 500 only, so leveraged ETFs don't crowd the lists |
-| Option chains | Cboe delayed quotes | Bid, ask, IV, volume, open interest, Greeks |
 
 The browser can't call these sites directly because they don't send CORS headers, so the server
 fetches them. Results are cached in memory and on disk. If a source is down, the last good copy is
@@ -88,9 +87,9 @@ or crypto (`BTC-USD`). Everything else is four equal buttons in the top bar (Com
 
 | Screen | Open with | Tabs |
 |---|---|---|
-| **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview (with dividends) · Chart · Financials · Analysts · Ownership & Filings · Options (stocks; ETFs and others show the tabs that apply) |
+| **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview (with dividends) · Chart · Financials · Analysts · Ownership & Filings (stocks; ETFs and others get Overview and Chart) |
 | **Markets** (stocks) | `MKTS` or F2 | Indices · Sectors · Movers (S&P 500 gainers, losers, most active, unusual volume) · Earnings (S&P 500 reports over the next two weeks) · Screener (filter and sort the S&P 500) |
-| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy |
+| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
 | **ETFs** | `ETF` or F4 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
 | **Compare** | `COMP VOO QQQ SCHD`, COMPARE ▸ on a security, or ticked rows on ETFS; `RV <T>` (valuation vs sector peers), `CORR` (major asset classes) | Summary (with correlation) · Growth · Annual · Rolling · Drawdown · Holdings · Valuation; tabs and periods the common history can't fill are hidden |
 
@@ -112,8 +111,7 @@ that security. The command line stays at the top for typing tickers; wide tables
   yearly cost per $10K, AUM, yield, NAV premium/discount, returns vs category and S&P 500 out to since
   inception, risk vs category, allocation, sectors, bond duration and credit, top holdings.
 - **Chart:** candles or line, 1 day to 10 years or MAX (since the first trading day; panning back past
-  the 10 years loaded at startup fetches the rest), a linear scale by default with LOG as an option,
-  volume bars below the price (VOL toggles them; instruments without volume don't offer it), and
+  the 10 years loaded at startup fetches the rest), volume bars below the price (VOL toggles them; instruments without volume don't offer it), and
   earnings, dividend and split markers. Markers appear only while they stay
   readable: splits always, then earnings, then dividends, each only if every marker gets about 24 px,
   so long ranges like 10Y or MAX show just splits (and maybe earnings) until you zoom in.
@@ -123,7 +121,6 @@ that security. The command line stays at the top for typing tickers; wide tables
   EPS and revenue estimates, revisions and earnings surprises.
 - **Ownership & Filings:** institutional and fund holders, insider ownership, short interest, insider
   trades, and SEC filings with links. Dividends sit at the bottom of Overview (hidden for non-payers).
-- **Options:** chain with Greeks, implied volatility, max pain and expected move.
 - **Compare:** trailing and since-inception returns, 20 risk measures over the common history or 1–20
   years, growth of $10K, calendar years, rolling returns, drawdowns and recovery times, holdings
   overlap and sector mix for funds, and a valuation table for stocks.
@@ -134,7 +131,7 @@ Bloomberg-style codes jump straight to a tab, but nothing requires them:
 
 | Code | Opens |
 |---|---|
-| `DES` `GP` `FA` `ANR` `EE` `HDS` `INS` `DVD` `CF` `OMON` + ticker | Security on that tab (`GP AAPL MSFT` opens Compare) |
+| `DES` `GP` `FA` `ANR` `EE` `HDS` `INS` `DVD` `CF` + ticker | Security on that tab (`GP AAPL MSFT` opens Compare) |
 | `WEI` `SECT` `MOST` `ERN` `EQS` | Markets on that tab |
 | `BTMM` `YCRV` `WCRS` `CMDTY` `CRYPTO` `ECO` | Macro on that tab |
 | `RV [T…]`, `CORR` | Compare: valuation vs sector peers; the major asset classes |
@@ -173,9 +170,6 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
   dividend-adjusted closes (total return) where Yahoo provides them.
 - **Valuation:** TTM = last fiscal year + current year-to-date − prior year-to-date, from 10-K and
   10-Q XBRL data. Restated figures use the latest filing. Share count sums all share classes.
-- **Options:** exchange Greeks are used when Cboe provides them, otherwise Black-Scholes-Merton with
-  the Treasury rate and the stock's dividend yield. If no chain exists, the Options tab shows a
-  modeled chain clearly marked **MODELED**.
 - **Fund comparisons:** risk statistics use month-end total returns, the convention fund-rating
   services use. Sharpe and Sortino subtract the current 3-month T-bill yield. Alpha is Jensen's alpha
   against SPY. Capture ratios compare geometric average returns in up and down months for SPY.

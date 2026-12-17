@@ -125,12 +125,6 @@ table.t{border-collapse:collapse;width:100%}
 .rng i{position:absolute;top:-3px;width:2px;height:12px;background:var(--yl)}
 
 
-/* options */
-.om td.k{color:var(--yl);font-weight:700;text-align:center;background:#0d0d0d;border-left:1px solid #333;border-right:1px solid #333}
-.om td.itm{background:#0d1626}
-.om tr.atm td{border-top:1px solid var(--am);border-bottom:1px solid var(--am)}
-.om th.cs{color:#fff;text-align:center;border-bottom:1px solid #333}
-
 /* news */
 .nw td{border-bottom:1px solid #141414;vertical-align:top}
 .nw td.h{white-space:normal;text-align:left;color:#fff;line-height:1.3}
@@ -161,9 +155,14 @@ table.t{border-collapse:collapse;width:100%}
 .disc{color:var(--mu);border-top:1px solid #333;padding-top:6px;font-size:11px}
 
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#000}::-webkit-scrollbar-thumb{background:#333}::-webkit-scrollbar-thumb:hover{background:var(--am)}
-/* Macro > Economy: the indicator list takes the width its columns need (up to 62%), the chart the rest */
-.eco-row{grid-template-columns:fit-content(62%) minmax(0,1fr)}
-@media (max-width:1100px){.row2,.split2,.movg,.eco-row{grid-template-columns:minmax(0,1fr)}}
+/* Macro > Economy: the indicator list on top (scrolls if needed), the selected chart below at full width */
+.eco-col{display:grid;grid-template-rows:minmax(0,55fr) minmax(0,45fr);flex:1 1 auto!important;min-height:0} /* !important: beats the .fill rule that stops children from growing */
+.eco-col>.scroll{border-bottom:1px solid #222}
+/* the chart under the list, with an EXPAND button in its top-right corner */
+.eco-mini{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0}
+.eco-mini>.btn.eco-exp{position:absolute;top:3px;right:4px;z-index:2}
+.eco-step{display:flex;gap:6px;align-items:center}
+@media (max-width:1100px){.row2,.split2,.movg{grid-template-columns:minmax(0,1fr)}}
 /* narrower desktop windows: drop the London and Tokyo clocks so the command line keeps its room */
 @media (max-width:1360px){.clocks .clk:nth-of-type(n+3){display:none}}
 
@@ -194,6 +193,8 @@ table.t{border-collapse:collapse;width:100%}
 .sm{font-size:10px}
 .desg.wide{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
 .fill>.fill{min-height:auto}
+/* views that fit the pane exactly (economy list + chart) instead of growing with their content */
+.fill>.fill.fit{min-height:0}
 .desg.wide{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 /* five-screen layout: watchlist and news on the left, the workspace takes the rest */
 .grid{grid-template-columns:minmax(260px,.55fr) minmax(0,2fr);grid-template-rows:minmax(0,1.45fr) minmax(0,1fr)}
@@ -276,6 +277,8 @@ select.inp{height:20px;color:var(--yl)}
   .mtabs{display:flex;border-top:1px solid #333;background:#0a0a0a;padding-bottom:env(safe-area-inset-bottom,0px)}
   .mtab{flex:1 1 0;min-width:0;height:48px;padding:0 2px;background:none;border:0;border-top:2px solid transparent;color:#aaa;font:inherit;font-size:11px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
   .mtab.on{color:var(--yl);border-top-color:var(--yl);font-weight:700}
+  .eco-col{grid-template-rows:minmax(0,1fr)}
+  .eco-col>.eco-mini{display:none}
   /* chart and view controls: one sideways-scrolling row under the title instead of several wrapped rows */
   .sub>.sp{display:none}
   .subr{display:flex;gap:6px;align-items:center;flex:1 0 100%;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}

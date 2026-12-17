@@ -16,7 +16,6 @@ import { Watchlist, NewsPane, watchGroups } from './views/panes.jsx';
 import { GPView } from './views/GP.jsx';
 import { DESView } from './views/DES.jsx';
 import { FAView } from './views/FA.jsx';
-import { OMONView } from './views/Options.jsx';
 import { SECTView, YCRVView } from './views/Market.jsx';
 import { ECOView, CFView, INSView, DVDView } from './views/Research.jsx';
 import { SCRView } from './views/Screener.jsx';
@@ -64,7 +63,6 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, on
     case 'FINANCIALS': body = <FAView key={sym} sym={sym} />; break;
     case 'ANALYSTS': body = <div><ANRView key={sym} sym={sym} tick={tick} /><EEView key={sym + 'e'} sym={sym} tick={tick} /></div>; break;
     case 'OWNERSHIP & FILINGS': body = <div><HDSView key={sym} sym={sym} tick={tick} /><INSView key={sym + 'i'} sym={sym} /><CFView key={sym + 'f'} sym={sym} /></div>; break;
-    case 'OPTIONS': body = <OMONView key={sym} sym={sym} tick={tick} />; break;
     default: body = (
       <div>
         {m.type === 'ETF' ? <FundDES key={sym} sym={sym} tick={tick} onPick={onPick} onCmd={onCmd} /> : <DESView key={sym} sym={sym} tick={tick} onCmd={onCmd} />}
@@ -131,8 +129,8 @@ function App() {
   const [modal, setModal] = useState(null);
   const [pane, setPane] = useState(2);
   const [newsMode, setNewsMode] = useState('SYM');
-  // chart options: style and the volume panel are remembered; charts always open on a linear scale
-  const [gpOpt, setGpOpt] = useState(() => { const g = prefs.gp || {}; return { style: g.style || 'AUTO', vol: g.vol !== false && g.lower !== 'NONE', ev: g.ev, log: false }; });
+  // chart options (style, volume panel, event markers) are remembered between visits
+  const [gpOpt, setGpOpt] = useState(() => { const g = prefs.gp || {}; return { style: g.style || 'AUTO', vol: g.vol !== false && g.lower !== 'NONE', ev: g.ev }; });
   const [hist, setHist] = useState(() => lsGet(KEYS.hist, []));
   const [myList, setMyList] = useState(() => savedWatch());
   const [cmd, setCmd] = useState(''), [hIdx, setHIdx] = useState(-1), [focus, setFocus] = useState(false), [showH, setShowH] = useState(false);
@@ -276,7 +274,7 @@ function App() {
     if (fn === 'HELP') { setModal({ type: 'help' }); return; }
     if (fn === 'TICKER') { if (await need([sym0])) openSec(sym0); return; }
 
-    // security tabs (DES, GP, FA, ANR, EE, HDS, INS, DVD, CF, OMON)
+    // security tabs (DES, GP, FA, ANR, EE, HDS, INS, DVD, CF)
     if (SEC_CODE[fn]) {
       if (fn === 'GP' && P.syms.length > 1) { await openComp(P.syms, 'GROWTH'); return; }
       const sy = P.syms[0] || cur.active;

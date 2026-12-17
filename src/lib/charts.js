@@ -134,7 +134,7 @@ export function xLabel(t, span) {
 }
 
 /**
- * Price chart: candles or line, linear or log scale, event markers, and an optional volume panel
+ * Price chart: candles or line on a linear scale, event markers, and an optional volume panel
  * below (o.vol).
  */
 export function drawPrice(ctx, W, H, hv, D, o) {
@@ -145,18 +145,16 @@ export function drawPrice(ctx, W, H, hv, D, o) {
   const pH = vol ? Math.floor(tot * 0.76) : tot, lT = padT + pH + 4, lH = tot - pH - 4;
   let lo = Infinity, hi = -Infinity;
   for (const b of bars) { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); }
-  const log = o.log && lo > 0;
-  const tf = (v) => (log ? Math.log(v) : v);
-  let tl = tf(lo), th = tf(hi);
+  const tf = (v) => v;
+  let tl = lo, th = hi;
   const pd = (th - tl) * 0.06 || Math.abs(th) * 0.01 || 1;
   tl -= pd; th += pd;
   // event markers (earnings, dividends, splits) get their own strip at the bottom of the price panel
   const marks = o.ev && D.marks && D.marks.length ? D.marks : null, markH = marks ? 20 : 0, prH = pH - markH;
   const pw = W - padL - padR, step = pw / n, X = (i) => padL + step * (i + 0.5), Y = (v) => padT + ((th - tf(v)) / (th - tl)) * prH;
-  const vLo = log ? Math.exp(tl) : tl, vHi = log ? Math.exp(th) : th;
+  const vLo = tl, vHi = th;
   ctx.lineWidth = 1; ctx.textAlign = 'left';
   for (const v of niceTicks(vLo, vHi, Math.max(3, Math.floor(pH / 42)))) {
-    if (v <= 0 && log) continue;
     const y = Math.round(Y(v)) + 0.5;
     if (y < padT || y > padT + prH) continue;
     hline(ctx, padL, W - padR, y, C.grid); ctx.fillStyle = C.gray; ctx.fillText(fx(v, dp), W - padR + 6, y);
@@ -308,7 +306,7 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     ctx.moveTo(x, padT); ctx.lineTo(x, padT + tot); ctx.moveTo(padL, Math.round(hv.y) + 0.5); ctx.lineTo(W - padR, Math.round(hv.y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
     if (hv.y <= padT + prH) {
       const tv = th - ((hv.y - padT) / prH) * (th - tl);
-      priceTag(ctx, W - padR + 1, hv.y, padR - 2, fx(log ? Math.exp(tv) : tv, dp), '#444', '#fff');
+      priceTag(ctx, W - padR + 1, hv.y, padR - 2, fx(tv, dp), '#444', '#fff');
     }
     const pc = i > 0 ? bars[i - 1].c : b.o, ch = (b.c / pc - 1) * 100;
     const L = [[b.t, C.amber], [`O ${fx(b.o, dp)}  H ${fx(b.h, dp)}`, '#fff'], [`L ${fx(b.l, dp)}  C ${fx(b.c, dp)}`, '#fff'], [`CHG ${fpct(ch)}`, ch >= 0 ? C.up : C.dn]];
@@ -322,19 +320,8 @@ export function drawPrice(ctx, W, H, hv, D, o) {
  * Generic line chart. cfg: { x: [labels], series: [{name, color, v, width, dash, fill}], yFmt, zero,
  * numeric: {vals, fmt} (numeric x positions instead of evenly spaced), title, vline }
  */
-/** Tick values for a log10-scaled axis (lo/hi are log10 values): 1-2-5 steps, denser if the range is narrow. */
-function logTicks(lo, hi) {
-  const out = [];
-  for (const steps of [[1, 2, 5], [1, 1.5, 2, 3, 5, 7], [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9]]) {
-    out.length = 0;
-    for (let k = Math.floor(lo) - 1; k <= Math.ceil(hi); k++) for (const m of steps) { const v = Math.log10(m) + k; if (v >= lo && v <= hi) out.push(v); }
-    if (out.length >= 3) break;
-  }
-  return out.length >= 2 ? out : niceTicks(lo, hi, 4);
-}
-
 export function drawLines(ctx, W, H, hv, cfg0) {
-  const cfg = cfg0.log ? { ...cfg0, series: cfg0.series.map((s) => ({ ...s, v: s.v.map((v) => (v > 0 ? Math.log10(v) : null)) })), yFmt: (v) => (cfg0.yFmt || ((x) => fx(x, 2)))(10 ** v) } : cfg0;
+  const cfg = cfg0;
   const n = cfg.x.length, padL = 6, padR = cfg.padR || 62, padT = cfg.legend === false ? 8 : 22, axB = 18;
   const pw = W - padL - padR, ph = H - padT - axB;
   if (pw < 40 || ph < 30 || n < 2) { ctx.fillStyle = C.gray; ctx.fillText(n < 2 ? 'NOT ENOUGH DATA' : '', 12, 16); return; }
@@ -348,7 +335,7 @@ export function drawLines(ctx, W, H, hv, cfg0) {
   const X = (i) => padL + ((nx ? nx.vals[i] - x0 : i) / ((x1 - x0) || 1)) * pw, Y = (v) => padT + ((hi - v) / (hi - lo)) * ph;
   const yFmt = cfg.yFmt || ((v) => fx(v, 2));
   ctx.textAlign = 'left';
-  for (const v of cfg0.log ? logTicks(lo, hi) : niceTicks(lo, hi, Math.max(3, Math.floor(ph / 36)))) {
+  for (const v of niceTicks(lo, hi, Math.max(3, Math.floor(ph / 36)))) {
     const y = Math.round(Y(v)) + 0.5;
     hline(ctx, padL, W - padR, y, C.grid); ctx.fillStyle = C.gray; ctx.fillText(yFmt(v), W - padR + 5, y);
   }

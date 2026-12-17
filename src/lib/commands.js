@@ -15,7 +15,7 @@ export const SCREENS = [
 // Security tabs: dividends are a section of OVERVIEW (thin for most stocks), and SEC ownership data and
 // filings share one tab since both come from regulatory filings.
 export const SEC_TABS = [['OVERVIEW', 'DES', 'DVD'], ['CHART', 'GP'], ['FINANCIALS', 'FA'], ['ANALYSTS', 'ANR', 'EE'],
-  ['OWNERSHIP & FILINGS', 'HDS', 'INS', 'CF'], ['OPTIONS', 'OMON']];
+  ['OWNERSHIP & FILINGS', 'HDS', 'INS', 'CF']];
 // MARKETS is the stock market (what's moving, who reports, finding stocks); MACRO is everything else.
 export const MKT_TABS = [['INDICES', 'WEI'], ['SECTORS', 'SECT'], ['MOVERS', 'MOST', 'MOVERS'], ['EARNINGS', 'ERN', 'EARNINGS'], ['SCREENER', 'EQS']];
 export const MACRO_TABS = [['OVERVIEW', 'BTMM'], ['RATES', 'YCRV'], ['CURRENCIES', 'WCRS', 'FX', 'FXC'], ['COMMODITIES', 'CMDTY'], ['CRYPTO', 'CRYPTO'], ['ECONOMY', 'ECO']];
@@ -25,18 +25,17 @@ export const SEC_CODE = codeMap(SEC_TABS), MKT_CODE = codeMap(MKT_TABS), MACRO_C
 /** Tabs that apply to an instrument type. */
 export function secTabsFor(type) {
   if (type === 'EQUITY') return SEC_TABS.map((t) => t[0]);
-  if (type === 'ETF' || type === 'INDEX') return ['OVERVIEW', 'CHART', 'OPTIONS'];
   return ['OVERVIEW', 'CHART'];
 }
 
 /** [command, syntax, description, example, group]: the help screen and command-line hints. */
 export const FUNCS = [
-  ['TICKER', '<TICKER>', 'Open a stock, ETF, index, currency, commodity or crypto. Tabs: overview (with dividends), chart, financials, analysts, ownership & filings, options', 'NVDA', 'SCREENS'],
+  ['TICKER', '<TICKER>', 'Open a stock, ETF, index, currency, commodity or crypto. Tabs: overview (with dividends), chart, financials, analysts, ownership & filings', 'NVDA', 'SCREENS'],
   ['COMP', 'COMP <T1> <T2> … (up to 6)  ·  RV <T>  ·  CORR', 'Compare funds or stocks: returns, risk and correlation, growth of $10K, calendar years, rolling returns, drawdowns, holdings overlap, valuation. RV <T> opens the valuation tab against its sector peers; CORR compares the major asset classes (stocks, bonds, credit, gold, the dollar)', 'COMP VOO QQQ SCHD', 'SCREENS'],
   ['MKTS', 'MKTS', 'Stock markets: world indices, sectors, S&P 500 movers, earnings calendar, screener', 'MKTS', 'SCREENS'],
   ['MACRO', 'MACRO', 'Macro: Treasury curve, currencies, commodities, crypto, economic data', 'MACRO', 'SCREENS'],
   ['ETF', 'ETF [BONDS|SECTORS|INTL|…]', 'ETF screen: the largest funds by category with fees, assets, returns and risk; risk/return chart; year-by-year ranking', 'ETF', 'SCREENS'],
-  ['DES', 'DES · GP · FA · ANR · DVD · HDS · CF · OMON <T>', 'Open a security straight on its overview, chart, financials, analysts, dividends, ownership, filings or options tab', 'ANR AAPL', 'SHORTCUTS'],
+  ['DES', 'DES · GP · FA · ANR · DVD · HDS · CF <T>', 'Open a security straight on its overview (with dividends), chart, financials, analysts or ownership & filings tab', 'ANR AAPL', 'SHORTCUTS'],
   ['WEI', 'WEI · SECT · MOST · ERN · EQS  ·  YCRV · WCRS · CMDTY · CRYPTO · ECO', 'Open MARKETS or MACRO on that tab', 'YCRV', 'SHORTCUTS'],
   ['WATCH', 'WATCH ADD|DEL <T> …  ·  WATCH CLEAR', 'Your own list at the top of the watchlist, saved in this browser (or + WATCH on a security)', 'WATCH ADD PLTR', 'TOOLS'],
   ['NEWS', 'NEWS <T>', 'Headlines for a ticker', 'NEWS AAPL', 'TOOLS'],
@@ -57,14 +56,14 @@ const NAV_PHRASES = {
   'TOP GAINERS': 'MOST', 'TOP LOSERS': 'MOST', 'MOST ACTIVE': 'MOST', 'UNUSUAL VOLUME': 'MOST', 'MARKET MOVERS': 'MOST',
   'EARNINGS CALENDAR': 'ERN', 'STOCK SCREENER': 'EQS', 'WORLD INDICES': 'WEI', 'YIELD CURVE': 'YCRV', 'TREASURY CURVE': 'YCRV',
   'INTEREST RATES': 'YCRV', 'ECONOMIC DATA': 'ECO', 'MACRO OVERVIEW': 'BTMM', 'CRUDE OIL': 'CL=F', 'NATURAL GAS': 'NG=F',
-  'OPTION CHAIN': 'OMON', 'PRICE TARGETS': 'ANR', 'SEC FILINGS': 'CF', 'FINANCIAL STATEMENTS': 'FA',
+  'PRICE TARGETS': 'ANR', 'SEC FILINGS': 'CF', 'FINANCIAL STATEMENTS': 'FA',
 };
 export const NAV_WORDS = {
   GAINERS: 'MOST', LOSERS: 'MOST', SCREENER: 'EQS', INDICES: 'WEI', INDEXES: 'WEI', SECTORS: 'SECT',
   RATES: 'YCRV', YIELDS: 'YCRV', TREASURIES: 'YCRV', CURVE: 'YCRV', CURRENCIES: 'WCRS', FOREX: 'WCRS', COMMODITIES: 'CMDTY',
   ECONOMY: 'ECO', INFLATION: 'ECO', GDP: 'ECO', UNEMPLOYMENT: 'ECO', ETFS: 'ETF', FUNDS: 'ETF', WATCHLIST: 'WATCH',
   OVERVIEW: 'DES', CHART: 'GP', FINANCIALS: 'FA', ANALYSTS: 'ANR', OWNERSHIP: 'HDS', INSIDERS: 'INS', FILINGS: 'CF',
-  DIVIDENDS: 'DVD', OPTIONS: 'OMON', COMPARE: 'COMP', CORRELATION: 'CORR', VALUATION: 'RV',
+  DIVIDENDS: 'DVD', COMPARE: 'COMP', CORRELATION: 'CORR', VALUATION: 'RV',
 };
 /** Suggestions shown while typing a plain word: [word, what it opens]. */
 export const NAV_HINTS = [
@@ -74,7 +73,7 @@ export const NAV_HINTS = [
   ['CURRENCIES', 'Macro › Currencies'], ['COMMODITIES', 'Macro › Commodities'], ['CRYPTO', 'Macro › Crypto'], ['ECONOMY', 'Macro › Economy'],
   ['ETFS', 'ETF themes'], ['OIL', 'WTI crude oil futures'], ['GOLD', 'Gold futures'], ['BITCOIN', 'Bitcoin'],
   ['CHART', 'Chart of the current security'], ['FINANCIALS', 'Financial statements'], ['ANALYSTS', 'Ratings, targets, estimates'],
-  ['OWNERSHIP', 'Holders, insiders and SEC filings'], ['OPTIONS', 'Option chain'], ['COMPARE', 'Compare with peers or the S&P 500'],
+  ['OWNERSHIP', 'Holders, insiders and SEC filings'], ['COMPARE', 'Compare with peers or the S&P 500'],
 ];
 const NOISE = new Set(['<GO>', 'GO', 'US', 'EQUITY', 'INDEX', 'CURNCY', 'COMDTY']);
 

@@ -1,11 +1,11 @@
 // ECO (macro), CF (SEC filings), INS (insider trades), DVD (dividends).
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { api, cachedApi, isLive, S, getBars, quote, dps, getMeta } from '../lib/data.js';
 import { cagr } from '../lib/analytics.js';
 import { fx, fsg, fpct, fbig, cls, dateLabel, frac } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { ECO } from '../lib/universe.js';
-import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync, usePan } from '../ui.jsx';
+import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync, usePan, useChartHintSeen } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
 const NEEDS_SERVER = (what) => <Empty msg={`${what} needs the local data server. Run python3 terminal_server.py and open http://127.0.0.1:8765.`} />;
@@ -25,8 +25,82 @@ function transform(def, dates, values) {
   return { dates: outD, v: outV };
 }
 
+/** Line-chart settings for one indicator over bars from..end of its (transformed) series. */
+function ecoChart(def, cur, from, end, title) {
+  return {
+    x: cur.dates.slice(from, end), measure: def.unit === '%' || def.tf !== 'level' ? 'diff' : 'pct', diffFmt: (v) => fx(v, 2) + (def.unit === '%' ? ' pts' : def.unit || ''),
+    zero: def.tf !== 'level' || def.id === 'T10Y2Y', yFmt: (v) => fx(v, Math.abs(v) >= 100 ? 0 : 2) + (def.unit === '%' ? '%' : def.unit ? def.unit : ''),
+    title, series: [{ name: def.id, color: C.amber, v: cur.v.slice(from, end), width: 1.5 }],
+  };
+}
+const fmtEco = (d, v) => (v == null ? '—' : fx(v, Math.abs(v) >= 100 ? 0 : 2) + (d.unit === '%' ? '%' : d.unit ? d.unit : ''));
+const ECO_RANGES = [['1Y', 1], ['2Y', 2], ['5Y', 5], ['10Y', 10], ['MAX', null]];
+const yearsAgo = (iso, y) => new Date(Date.parse(iso) - y * 365.25 * 864e5).toISOString().slice(0, 10);
+
+/**
+ * One indicator across the whole of section 2: a range picker (only ranges the series covers), the
+ * key numbers for the range shown, PREV / NEXT to step through indicators without going back, and
+ * ◀ ALL INDICATORS (or Esc) to return to the list.
+ */
+function EcoBig({ def, cur, onBack, onStep, prevDef, nextDef }) {
+  const [range0, setRange] = useState('5Y');
+  const n = cur.dates.length, first = cur.dates[0], last = cur.dates[n - 1];
+  const span = (Date.parse(last) - Date.parse(first)) / (365.25 * 864e5);
+  const opts = ECO_RANGES.filter(([, y]) => (y == null ? span > 10.5 || span < 1 : span >= y * 0.97));
+  const range = opts.some(([k]) => k === range0) ? range0 : opts[opts.length - 1][0];
+  const yrs = (ECO_RANGES.find(([k]) => k === range) || [])[1];
+  const nWin = yrs ? n - cur.dates.findIndex((d) => d >= yearsAgo(last, yrs)) : n;
+  const { pan, onPan, reset } = usePan(nWin, n, def.id + range);
+  const hintSeen = useChartHintSeen();
+  const end = n - pan, from = Math.max(0, end - nWin);
+  const draw = useCallback((ctx, W, H, hv) => drawLines(ctx, W, H, hv, ecoChart(def, cur, from, end, `${def.name.toUpperCase()} · FRED ${def.id}`)), [def, cur, from, end]);
+  useEffect(() => {
+    // capture phase, so this sees the key before the app moves focus to the command line; Esc while
+    // typing a command just clears the command instead
+    const k = (e) => { const ae = document.activeElement; if (e.key === 'Escape' && !(ae && ae.tagName === 'INPUT' && ae.value)) onBack(); };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [onBack]);
+  // numbers for the window shown
+  const v = cur.v.slice(from, end), d = cur.dates.slice(from, end);
+  let hi = 0, lo = 0;
+  v.forEach((x, i) => { if (x > v[hi]) hi = i; if (x < v[lo]) lo = i; });
+  const latest = cur.v[end - 1], prior = end > 1 ? cur.v[end - 2] : null;
+  const yAgoI = cur.dates.findIndex((x) => x >= yearsAgo(cur.dates[end - 1], 1));
+  const yAgo = yAgoI >= 0 && yAgoI < end - 1 ? cur.v[yAgoI] : null;
+  const chg = (a, b) => (a == null || b == null ? '—' : fsg(a - b, 2) + (def.unit === '%' ? ' pts' : ''));
+  const stat = (l, val, c, tip) => <div className="stat" title={tip}><span>{l}</span><b className={c || 'w'}>{val}</b></div>;
+  EXP.view = () => ({ name: 'ECO_' + def.id, header: ['date', def.id], rows: cur.dates.map((x, i) => [x, cur.v[i]]) });
+  return (
+    <div className="fill fit">
+      <Head title={<span className="click" onClick={onBack} title="Back to all indicators (Esc)">ECONOMY ›</span>} right={<>
+        <button className="btn" onClick={onBack} title="Back to all indicators (Esc)">◀ ALL INDICATORS</button>
+        {opts.length > 1 && <Seg opts={opts.map(([k]) => k)} val={range} set={setRange} title="Period shown" />}
+      </>}>
+        <span className="w b">{def.name}</span><span className="mut">FRED {def.id} · {def.g.toLowerCase()}</span>
+        {pan > 0 && <><span className="amb">{dateLabel(d[0])} → {dateLabel(d[d.length - 1])}</span><button className="btn" onClick={reset}>LATEST ▶▶</button></>}
+      </Head>
+      <div className="stats">
+        {stat('LATEST', fmtEco(def, latest), 'amb', `As of ${dateLabel(cur.dates[end - 1])}`)}
+        {stat('AS OF', dateLabel(cur.dates[end - 1]))}
+        {stat('VS PRIOR', chg(latest, prior), cls(latest - prior), prior == null ? '' : `Prior release ${fmtEco(def, prior)}`)}
+        {stat('VS 1 YEAR AGO', chg(latest, yAgo), cls(latest - yAgo), yAgo == null ? '' : `A year earlier ${fmtEco(def, yAgo)}`)}
+        {stat(`${range} HIGH`, fmtEco(def, v[hi]), 'w', dateLabel(d[hi]))}
+        {stat(`${range} LOW`, fmtEco(def, v[lo]), 'w', dateLabel(d[lo]))}
+        <span className="sp" />
+        <div className="eco-step">
+          <button className="btn" disabled={!prevDef} onClick={() => onStep(-1)} title={prevDef ? prevDef.name : ''}>▲ PREV</button>
+          <button className="btn" disabled={!nextDef} onClick={() => onStep(1)} title={nextDef ? nextDef.name : ''}>NEXT ▼</button>
+        </div>
+      </div>
+      <Canvas draw={draw} onPan={onPan} />
+      <Note>{hintSeen ? '' : 'Drag across the chart to measure a change; scroll sideways (or drag two fingers on a phone) to move through time. '}Source: FRED, Federal Reserve Bank of St. Louis.</Note>
+    </div>
+  );
+}
+
 export function ECOView({ tick }) {
-  const live = isLive(), [sel0, setSel] = useState(null), [attempt, setAttempt] = useState(0);
+  const live = isLive(), [sel0, setSel] = useState(null), [attempt, setAttempt] = useState(0), [big, setBig] = useState(false);
   const st = useAsync(() => (live ? cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 3600e3, 120000) : null), [live, attempt]);
   const series = useMemo(() => {
     if (!st.data) return null;
@@ -39,19 +113,28 @@ export function ECOView({ tick }) {
   const draw = useCallback((ctx, W, H, hv) => {
     if (!cur) return;
     const end = nAll - pan, from = Math.max(0, end - nWin);
-    drawLines(ctx, W, H, hv, { x: cur.dates.slice(from, end), measure: def.unit === '%' || def.tf !== 'level' ? 'diff' : 'pct', diffFmt: (v) => fx(v, 2) + (def.unit === '%' ? ' pts' : def.unit || ''), zero: def.tf !== 'level' || def.id === 'T10Y2Y', yFmt: (v) => fx(v, Math.abs(v) >= 100 ? 0 : 2) + (def.unit === '%' ? '%' : def.unit ? def.unit : ''),
-      title: `${def.name.toUpperCase()} · FRED ${def.id}`, series: [{ name: def.id, color: C.amber, v: cur.v.slice(from, end), width: 1.5 }] });
+    drawLines(ctx, W, H, hv, ecoChart(def, cur, from, end, `${def.name.toUpperCase()} · FRED ${def.id}`));
   }, [cur, def, pan, nAll, nWin]);
   if (!live) return NEEDS_SERVER('ECO');
   if (st.loading && !st.data) return <Loading what="ECONOMIC DATA FROM FRED" />;
   if (st.err) return <div className="empty"><span className="neg">FRED unavailable: {st.err}</span><br /><br /><button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button> <span className="mut">The server window shows the detailed error.</span></div>;
-  const fmtV = (d, v) => (v == null ? '—' : fx(v, Math.abs(v) >= 100 ? 0 : 2) + (d.unit === '%' ? '%' : d.unit ? d.unit : ''));
+  const fmtV = fmtEco;
+  // the expanded view: one indicator across all of section 2, stepping through the ones with data
+  const withData = ECO.filter((e) => series[e.id]), at = withData.findIndex((e) => e.id === sel);
+  const back = () => setBig(false);
+  if (big && cur) {
+    return <EcoBig key={sel} def={def} cur={cur} onBack={back} prevDef={withData[at - 1]} nextDef={withData[at + 1]}
+      onStep={(k) => { const nx = withData[at + k]; if (nx) setSel(nx.id); }} />;
+  }
+  // on a phone the list and chart are stacked, so tapping an indicator goes straight to the big view
+  const open = (id) => { setSel(id); if (window.matchMedia('(max-width:700px)').matches) setBig(true); };
   EXP.view = () => ({ name: 'ECO_' + sel, header: ['date', sel], rows: cur ? cur.dates.map((d, i) => [d, cur.v[i]]) : [] });
   let group = null;
   return (
-    <div className="fill">
-      <Head title="U.S. ECONOMY"><span className="mut">latest release of each series · click a row to chart it</span></Head>
-      <div className="row2 eco-row" style={{ flex: 1, minHeight: 0 }}>
+    <div className="fill fit">
+      <Head title="U.S. ECONOMY"><span className="mut">latest release of each series · click a row to chart it below, ⤢ EXPAND for a full-size chart</span></Head>
+      {/* list on top, chart underneath at full width: economic series are long time series, so width matters more than height */}
+      <div className="eco-col">
         <div className="scroll">
           <div className="tsc"><table className="t">
             <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th><th className="l">TREND</th></tr></thead>
@@ -61,7 +144,7 @@ export function ECOView({ tick }) {
               return (
                 <React.Fragment key={d.id}>
                   {head && <tr className="grp"><td colSpan={6}><span>{head}</span></td></tr>}
-                  <tr className={'click' + (d.id === sel ? ' sel' : '')} onClick={() => setSel(d.id)}>
+                  <tr className={'click' + (d.id === sel ? ' sel' : '')} onClick={() => open(d.id)}>
                     <td className="l w">{d.name}</td><td className="b">{fmtV(d, last)}</td><td className="dim">{fmtV(d, prev)}</td>
                     <td className={cls(last - prev)}>{last == null || prev == null ? '—' : fsg(last - prev, 2)}</td><td className="dim">{n ? dateLabel(s.dates[n - 1]) : '—'}</td>
                     <td className="l" style={{ width: 90 }}>{s && <Spark vals={s.v.slice(-24)} h={16} color="#FB8B1E" />}</td>
@@ -72,7 +155,10 @@ export function ECOView({ tick }) {
           </table></div>
           {Object.keys(st.data.errors || {}).length > 0 && <Note>Unavailable: {Object.keys(st.data.errors).join(', ')} <button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button></Note>}
         </div>
-        <Canvas draw={draw} onPan={onPan} />
+        <div className="eco-mini">
+          <button className="btn eco-exp" onClick={() => setBig(true)} title="Full-size chart with periods, key numbers and PREV / NEXT">⤢ EXPAND</button>
+          <Canvas draw={draw} onPan={onPan} />
+        </div>
       </div>
       <Note>Source: FRED, Federal Reserve Bank of St. Louis. Year-over-year changes compare each release with the same month a year earlier. Daily series show 10 years; others show about 10 years of releases.</Note>
     </div>

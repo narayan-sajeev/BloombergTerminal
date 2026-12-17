@@ -13,7 +13,6 @@ Sources
   Treasury curve                         U.S. Treasury daily par yield curve
   Economic data                          FRED graph CSV downloads (St. Louis Fed)
   Financials, filings, insider trades    SEC EDGAR (XBRL company facts, submissions, Form 4)
-  Option chains and Greeks               Cboe delayed quotes
   Fund profiles, holdings, analyst        Yahoo Finance quoteSummary (anonymous session cookie + crumb,
   ratings, estimates, ownership           the same token any visitor's browser receives)
 
@@ -1382,94 +1381,6 @@ def insiders(sym, limit=25):
     return CACHE.get(("insiders", sym), 6 * 3600, load)
 
 
-# --------------------------------------------------------------------------- Cboe options
-OCC = re.compile(r"^(.*?)(\d{6})([CP])(\d{8})$")
-
-
-def max_pain(rows):
-    best = None
-    for cand in rows:
-        k = cand["K"]
-        pain = 0.0
-        for r in rows:
-            if r["c"] and r["c"].get("oi"):
-                pain += r["c"]["oi"] * max(0.0, k - r["K"])
-            if r["p"] and r["p"].get("oi"):
-                pain += r["p"]["oi"] * max(0.0, r["K"] - k)
-        if best is None or pain < best[0]:
-            best = (pain, k)
-    return best[1] if best else None
-
-
-def atm_iv(rows, spot):
-    pts = []
-    for r in rows:
-        ivs = [x["iv"] for x in (r["c"], r["p"]) if x and x.get("iv")]
-        if ivs:
-            pts.append((r["K"], sum(ivs) / len(ivs)))
-    if not pts:
-        return None
-    pts.sort()
-    for (k0, v0), (k1, v1) in zip(pts, pts[1:]):
-        if k0 <= spot <= k1:
-            return v0 + (v1 - v0) * (spot - k0) / (k1 - k0) if k1 > k0 else v0
-    return min(pts, key=lambda p: abs(p[0] - spot))[1]
-
-
-def parse_cboe(j, today=None):
-    today = today or dt.date.today()
-    d = j.get("data") or {}
-    spot = d.get("current_price") or d.get("close") or d.get("prev_day_close")
-    chains = {}
-    for o in d.get("options") or []:
-        m = OCC.match(o.get("option") or "")
-        if not m:
-            continue
-        exp = dt.datetime.strptime(m.group(2), "%y%m%d").date()
-        if exp < today:
-            continue
-        K = int(m.group(4)) / 1000
-        iv = o.get("iv")
-        iv = iv * 100 if iv is not None and iv <= 5 else iv
-        side = {"bid": o.get("bid"), "ask": o.get("ask"), "last": o.get("last_trade_price"), "iv": iv or None,
-                "vol": o.get("volume"), "oi": o.get("open_interest"), "d": o.get("delta"), "g": o.get("gamma"),
-                "t": o.get("theta"), "v": o.get("vega")}
-        row = chains.setdefault(exp, {}).setdefault(K, {"K": K, "c": None, "p": None})
-        key = "c" if m.group(3) == "C" else "p"
-        if row[key] is None:
-            row[key] = side
-    if not chains or not spot:
-        return spot, []
-    exps = []
-    for exp in sorted(chains)[:12]:
-        all_rows = sorted(chains[exp].values(), key=lambda r: r["K"])
-        tot = lambda side, f: sum((r[side] or {}).get(f) or 0 for r in all_rows)
-        near = [r for r in all_rows if 0.7 * spot <= r["K"] <= 1.3 * spot]
-        near = sorted(sorted(near, key=lambda r: abs(r["K"] - spot))[:70], key=lambda r: r["K"])
-        exps.append({"ds": exp.isoformat(), "days": (exp - today).days, "monthly": 15 <= exp.day <= 21 and exp.weekday() == 4,
-                     "rows": near, "atmIV": atm_iv(near, spot), "maxPain": max_pain(all_rows),
-                     "coi": tot("c", "oi"), "poi": tot("p", "oi"), "cvol": tot("c", "vol"), "pvol": tot("p", "vol")})
-    return spot, exps
-
-
-def options(sym):
-    def load():
-        s = sym.upper()
-        cs = "_" + s[1:] if s.startswith("^") else s
-        try:
-            j = get_json(f"https://cdn.cboe.com/api/global/delayed_quotes/options/{urllib.parse.quote(cs)}.json",
-                         {"Referer": "https://www.cboe.com/", "Origin": "https://www.cboe.com"})
-        except Upstream as e:
-            if "403" in str(e):  # Cboe answers 403 for symbols it has no chain for (e.g. ^IXIC)
-                raise NotFound(f"Cboe has no listed options for {sym}")
-            raise
-        spot, exps = parse_cboe(j)
-        if not exps:
-            raise NotFound(f"Cboe has no listed options for {sym}")
-        return {"sym": sym, "spot": spot, "asOf": j.get("timestamp"), "expiries": exps, "source": "Cboe delayed quotes"}
-    return CACHE.get(("opt", sym), 60, load, disk=False)
-
-
 # --------------------------------------------------------------------------- Yahoo (cookie + crumb)
 # Fund profiles, holdings, analyst ratings, estimates and ownership come from Yahoo's quoteSummary
 # endpoint, which wants a session cookie and a "crumb" token. Both are handed to any anonymous
@@ -2350,7 +2261,6 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/fin": lambda: fin(sym()),
                 "/api/filings": lambda: filings(sym()),
                 "/api/insiders": lambda: insiders(sym()),
-                "/api/options": lambda: options(sym()),
                 "/api/profile": lambda: profile(sym(), (qs.get("kind") or "").upper()[:12]),
                 "/api/qx": lambda: qx(need(sym_list("syms", 150), "missing syms")),
                 "/api/etfaum": lambda: etf_assets_table(),

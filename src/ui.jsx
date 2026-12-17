@@ -32,6 +32,26 @@ const MONO = '"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",mono
  * Touch: a tap shows the crosshair, a one-finger drag measures (and stays on screen after lifting),
  * a two-finger sideways drag pans; vertical swipes still scroll the page.
  */
+/**
+ * "Drag to measure / scroll to pan" hints are for people who haven't tried it yet: the first real
+ * drag or pan on any chart hides them for good (remembered in this browser).
+ */
+const HINT_KEY = 'mt.chartHintSeen';
+let hintSeen = (() => { try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return false; } })();
+const hintSubs = new Set();
+function chartUsed() {
+  if (hintSeen) return;
+  hintSeen = true;
+  try { localStorage.setItem(HINT_KEY, '1'); } catch { /* storage disabled */ }
+  hintSubs.forEach((f) => f());
+}
+/** True once the user has dragged or panned a chart (then the how-to hints stay hidden). */
+export function useChartHintSeen() {
+  const [seen, setSeen] = useState(hintSeen);
+  useEffect(() => { if (hintSeen) { setSeen(true); return undefined; } const f = () => setSeen(true); hintSubs.add(f); return () => hintSubs.delete(f); }, []);
+  return seen;
+}
+
 export function Canvas({ draw, onClick, minH, onPan }) {
   const wrap = useRef(null), cv = useRef(null), hv = useRef(null), raf = useRef(0), dragged = useRef(false);
   const [sz, setSz] = useState({ w: 0, h: 0 });
@@ -66,7 +86,7 @@ export function Canvas({ draw, onClick, minH, onPan }) {
     const mv = (ev) => {
       const q = at(ev), d = hv.current && hv.current.drag;
       if (!d) return;
-      if (Math.abs(q.x - d.x0) > 3) dragged.current = true;
+      if (Math.abs(q.x - d.x0) > 3) { dragged.current = true; chartUsed(); }
       hv.current = { ...q, drag: { ...d, x1: q.x } }; repaint();
     };
     const up = (ev) => {
@@ -91,6 +111,7 @@ export function Canvas({ draw, onClick, minH, onPan }) {
       const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
       if (!dx) return;
       e.preventDefault();
+      chartUsed();
       panRef.current(dx * k, wRef.current);
     };
     c.addEventListener('wheel', wheel, { passive: false });
@@ -111,9 +132,10 @@ export function Canvas({ draw, onClick, minH, onPan }) {
     const tMove = (e) => {
       if (mode === 'measure' && e.touches.length === 1) {
         const q = pt(e.touches[0]), d = hv.current && hv.current.drag;
-        if (d) { hv.current = { ...q, drag: { ...d, x1: q.x } }; repaint(); }
+        if (d) { if (Math.abs(q.x - d.x0) > 3) chartUsed(); hv.current = { ...q, drag: { ...d, x1: q.x } }; repaint(); }
       } else if (mode === 'pan' && e.touches.length === 2) {
         e.preventDefault();
+        chartUsed();
         const x = midX(e.touches);
         // the chart follows the fingers: dragging right moves back in time
         if (panRef.current) panRef.current(lastX - x, wRef.current);
