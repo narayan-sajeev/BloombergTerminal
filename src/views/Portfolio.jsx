@@ -60,7 +60,7 @@ export function PORTView({ port, onPick, onCmd, tick }) {
       </div>
       {!rows.length ? <Empty msg="No positions. Example: PORT BUY AAPL 25 (uses the last price) or PORT RESET for the model portfolio." /> : (
         <>
-          <table className="t">
+          <div className="tsc"><table className="t">
             <thead><tr><th className="l">TICKER</th><th>SHARES</th><th>AVG COST</th><th>LAST</th><th>DAY %</th><th>DAY P&L</th><th>MKT VALUE</th><th>UNRL P&L</th><th>P&L %</th><th className="l">WEIGHT</th><th className="l">INDEX WT</th><th /></tr></thead>
             <tbody>
               {rows.sort((a, b) => b.mv - a.mv).map((r) => {
@@ -78,7 +78,7 @@ export function PORTView({ port, onPick, onCmd, tick }) {
               })}
               <tr className="tot"><td className="l">TOTAL</td><td /><td /><td /><td /><td className={cls(T.day)}>{fsg(T.day, 0)}</td><td>{fx(T.mv, 0)}</td><td className={cls(T.mv - T.cb)}>{fsg(T.mv - T.cb, 0)}</td><td className={cls(T.mv - T.cb)}>{fpct(T.cb ? (T.mv / T.cb - 1) * 100 : 0, 1)}</td><td className="l">100%</td><td /><td /></tr>
             </tbody>
-          </table>
+          </table></div>
           <Canvas draw={draw} minH={160} />
         </>
       )}
@@ -127,7 +127,7 @@ export function RISKView({ port, bench, onPick, tick }) {
         {stat('AVG CORRELATION', R.avgCorr == null ? '—' : R.avgCorr.toFixed(2), 'w', 'Average pairwise correlation between holdings')}
       </div>
       <div className="split2">
-        <table className="t">
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">1-DAY LOSS MEASURES</th><th>% OF VALUE</th><th>$</th></tr></thead>
           <tbody>
             <tr><td className="l">VaR 95% (historical)</td><td className="neg">{frac(R.var95, 2)}</td><td className="neg">{money(R.var95)}</td></tr>
@@ -135,17 +135,17 @@ export function RISKView({ port, bench, onPick, tick }) {
             <tr><td className="l">VaR 95% (parametric)</td><td className="neg">{frac(R.pvar95, 2)}</td><td className="neg">{money(R.pvar95)}</td></tr>
             <tr><td className="l">CVaR 95% (expected shortfall)</td><td className="neg">{frac(R.cvar95, 2)}</td><td className="neg">{money(R.cvar95)}</td></tr>
           </tbody>
-        </table>
-        <table className="t">
+        </table></div>
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">SCENARIO</th><th>PORTFOLIO</th><th>$</th></tr></thead>
           <tbody>
             {shocks.map((s) => <tr key={s}><td className="l">{bench} {(s * 100).toFixed(0)}% (beta-implied)</td><td className="neg">{fpct(R.beta * s * 100, 1)}</td><td className="neg">{'$' + fx(R.beta * s * V, 0)}</td></tr>)}
             <tr><td className="l">Worst day in sample ({R.worstDay.date})</td><td className="neg">{fpct(R.worstDay.ret * 100, 2)}</td><td className="neg">{money(R.worstDay.ret)}</td></tr>
             <tr><td className="l">Worst 5 days (to {R.worst5.end})</td><td className="neg">{fpct(R.worst5.ret * 100, 2)}</td><td className="neg">{money(R.worst5.ret)}</td></tr>
           </tbody>
-        </table>
+        </table></div>
       </div>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">HOLDING</th><th>WEIGHT</th><th>ANN. VOL</th><th>BETA</th><th>RISK CONTRIBUTION</th><th className="l" /><th>RISK / WEIGHT</th><th>CORR TO PORTFOLIO</th></tr></thead>
         <tbody>{R.holdings.slice().sort((a, b) => b.contrib - a.contrib).map((h) => (
           <tr key={h.sym} className="click" onClick={() => onPick(h.sym)}>
@@ -154,12 +154,12 @@ export function RISKView({ port, bench, onPick, tick }) {
             <td className={h.contrib / h.weight > 1.15 ? 'neg' : h.contrib / h.weight < 0.85 ? 'pos' : ''}>{(h.contrib / h.weight).toFixed(2)}x</td><td>{h.corr.toFixed(2)}</td>
           </tr>
         ))}</tbody>
-      </table>
+      </table></div>
       <div className="split2">
         <div><div className="kvh" style={{ margin: '6px' }}>EXPOSURE BY ASSET CLASS</div>
-          <table className="t"><tbody>{Object.entries(assets).sort((a, b) => b[1] - a[1]).map(([s, w]) => <tr key={s}><td className="l">{s}</td><td>{frac(w)}</td><td className="l"><Bar v={w} max={1} w={140} one /></td></tr>)}</tbody></table></div>
+          <div className="tsc"><table className="t"><tbody>{Object.entries(assets).sort((a, b) => b[1] - a[1]).map(([s, w]) => <tr key={s}><td className="l">{s}</td><td>{frac(w)}</td><td className="l"><Bar v={w} max={1} w={140} one /></td></tr>)}</tbody></table></div></div>
         <div><div className="kvh" style={{ margin: '6px' }}>EXPOSURE BY SECTOR{lookThrough ? ' (looking through ETFs)' : ''}</div>
-          <table className="t"><tbody>{Object.entries(sectors).sort((a, b) => b[1] - a[1]).map(([s, w]) => <tr key={s}><td className="l">{s}</td><td>{frac(w)}</td><td className="l"><Bar v={w} max={1} w={140} one /></td></tr>)}</tbody></table></div>
+          <div className="tsc"><table className="t"><tbody>{Object.entries(sectors).sort((a, b) => b[1] - a[1]).map(([s, w]) => <tr key={s}><td className="l">{s}</td><td>{frac(w)}</td><td className="l"><Bar v={w} max={1} w={140} one /></td></tr>)}</tbody></table></div></div>
       </div>
       <Note>Risk contribution splits portfolio volatility across holdings (Euler decomposition; sums to 100%). RISK / WEIGHT above 1 means a holding adds more risk than its weight suggests. Historical figures use the last year of daily returns and assume today's weights throughout.</Note>
     </div>

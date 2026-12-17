@@ -37,7 +37,7 @@ export function RVView({ tickers, note, onPick, tick }) {
   return (
     <div>
       <Head title="RELATIVE VALUE"><span className="mut">{note}</span></Head>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">TICKER</th><th className="l">NAME</th><th>LAST</th><th>%CHG</th>{RV_COLS.map((c) => <th key={c[0]}>{c[1]}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
@@ -48,7 +48,7 @@ export function RVView({ tickers, note, onPick, tick }) {
           ))}
           <tr className="tot"><td className="l">MEDIAN</td><td /><td /><td />{RV_COLS.map(([k, , f]) => <td key={k}>{f(median(rows.map((r) => r[k])))}</td>)}</tr>
         </tbody>
-      </table>
+      </table></div>
       <Note>Amber = best in column (lowest multiple, highest margin or return). TGT UPSIDE is the mean analyst price target vs the last price; RATING is the consensus on a 1 (strong buy) to 5 (strong sell) scale. Multiples use trailing-twelve-month results; margins and ROE likewise. Beta is 2 years of daily returns vs {BENCH}. Click a row to load it.</Note>
     </div>
   );
@@ -68,7 +68,7 @@ export function SECTView({ onPick, tick }) {
   return (
     <div>
       <Head title="S&P 500 SECTORS" right={<Seg opts={PERIODS} val={p} set={setP} />}><span className="mut">Select Sector SPDR ETFs · S&P 500 ({BENCH}) {fpct(bench)} over {p}</span></Head>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">SECTOR</th><th className="l">ETF</th>{hasW && <th>INDEX WEIGHT</th>}<th>LAST</th><th>{p} RETURN</th><th className="l" /><th>vs S&P 500</th>{PERIODS.filter((q) => q !== p).map((q) => <th key={q}>{q}</th>)}</tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.sym} className="click" onClick={() => onPick(r.sym)}>
@@ -78,7 +78,7 @@ export function SECTView({ onPick, tick }) {
             {PERIODS.filter((q) => q !== p).map((q) => { const v = multi.find((x) => x[0] === q)[1][r.sym]; return <td key={q} className={cls(v)} style={{ background: heat((v || 0) / 15) }}>{fpct(v, 1)}</td>; })}
           </tr>
         ))}</tbody>
-      </table>
+      </table></div>
       <Note>Price returns of the eleven Select Sector SPDR ETFs, which divide the S&P 500 by GICS sector.{hasW ? ` Index weights are summed from ${S.universe.source}${S.universe.asOf ? ' as of ' + S.universe.asOf : ''}.` : ''} Click a sector to chart it.</Note>
     </div>
   );
@@ -102,14 +102,14 @@ export function YCRVView({ tick }) {
       </Head>
       <div className="row2" style={{ flex: 1, minHeight: 0 }}>
         <div className="scroll">
-          <table className="t">
+          <div className="tsc"><table className="t">
             <thead><tr><th className="l">TENOR</th><th>YIELD %</th><th>1D bp</th><th>1W bp</th><th>1M bp</th><th>1Y bp</th></tr></thead>
             <tbody>{TENORS.map((t, k) => <tr key={t[0]}><td className="l amb">{t[0]}</td><td className="w b">{cur[k].toFixed(3)}</td><td>{bpc(bp(cur[k] - d1[k]))}</td><td>{bpc(bp(cur[k] - w1[k]))}</td><td>{bpc(bp(cur[k] - m1[k]))}</td><td>{bpc(bp(cur[k] - y1[k]))}</td></tr>)}</tbody>
-          </table>
-          <table className="t" style={{ marginTop: 8 }}>
+          </table></div>
+          <div className="tsc"><table className="t" style={{ marginTop: 8 }}>
             <thead><tr><th className="l">SPREAD</th><th>NOW bp</th><th>1D</th><th>1M</th><th>1Y</th></tr></thead>
             <tbody>{names.map((n, i) => <tr key={n}><td className="l amb">{n}</td><td className={'b ' + cls(S0[i])}>{S0[i]}</td><td>{bpc(S0[i] - S1[i])}</td><td>{bpc(S0[i] - SM[i])}</td><td>{bpc(S0[i] - SY[i])}</td></tr>)}</tbody>
-          </table>
+          </table></div>
           <Note>Curve inversions (short rates above long) have historically preceded U.S. recessions, with long and variable lags.</Note>
         </div>
         <Canvas draw={draw} />

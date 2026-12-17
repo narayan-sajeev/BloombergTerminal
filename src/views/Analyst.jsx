@@ -70,18 +70,18 @@ export function ANRView({ sym, tick }) {
         <div className="anr-chart"><div className="kvh">1-YEAR PRICE AND THE TARGET RANGE</div><Canvas draw={draw} minH={190} /></div>
         <div className="anr-trend">
           <div className="kvh">RATINGS OVER THE LAST 4 MONTHS</div>
-          <table className="t"><thead><tr><th className="l" />{seg.map(([k, l, c]) => <th key={k} style={{ color: c }}>{l.replace('STRONG ', 'STR ')}</th>)}<th>SCORE</th></tr></thead><tbody>
+          <div className="tsc"><table className="t"><thead><tr><th className="l" />{seg.map(([k, l, c]) => <th key={k} style={{ color: c }}>{l.replace('STRONG ', 'STR ')}</th>)}<th>SCORE</th></tr></thead><tbody>
             {a.trend.map((t) => <tr key={t.period}><td className="l">{PERIOD[t.period] || t.period}</td>{seg.map(([k]) => <td key={k}>{t[k]}</td>)}<td className="b">{score(t) ? score(t).toFixed(2) : '—'}</td></tr>)}
-          </tbody></table>
+          </tbody></table></div>
         </div>
       </div>
       <div className="kvh" style={{ margin: '4px 6px' }}>RATING CHANGES · newest first</div>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">DATE</th><th className="l">FIRM</th><th className="l">ACTION</th><th className="l">RATING</th><th>PRIOR TARGET</th><th>TARGET</th><th>CHANGE</th><th>vs PRICE</th></tr></thead>
         <tbody>{a.actions.slice(0, 40).map((x, i) => { const [al, ac] = ACT[x.action] || [String(x.action || '').toUpperCase(), '']; const ch = x.pt && x.ptPrior ? x.pt / x.ptPrior - 1 : null;
           return <tr key={i}><td className="l">{dateLabel(x.date)}</td><td className="l w">{x.firm}</td><td className={'l ' + ac}>{al}</td><td className="l">{x.from && x.from !== x.to ? <><span className="dim">{x.from}</span> → </> : ''}<b>{x.to}</b></td>
             <td className="dim">{x.ptPrior ? fx(x.ptPrior, dp) : '—'}</td><td className="w">{x.pt ? fx(x.pt, dp) : '—'}</td><td className={cls(ch)}>{fracSg(ch, 1)}</td><td className={cls(up(x.pt))}>{x.pt ? fracSg(up(x.pt), 0) : '—'}</td></tr>; })}</tbody>
-      </table>
+      </table></div>
       <Note>Consensus, targets and rating changes: Yahoo Finance.{SIMNOTE(p)} Targets are typically 12-month views; the chart extends them to the right of today for comparison.</Note>
     </div>
   );
@@ -114,32 +114,32 @@ export function EEView({ sym, tick }) {
         {yrs.map((x) => <div key={x.period} className="stat" title="Price / consensus EPS for the fiscal year"><span>P/E ON {PER[x.period]}</span><b className="w">{x.eps.avg > 0 ? (px / x.eps.avg).toFixed(1) + 'x' : 'n/m'}</b></div>)}
         {e.next.exDiv && <div className="stat"><span>EX-DIVIDEND</span><b className="w">{dateLabel(e.next.exDiv)}</b></div>}
       </div>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">CONSENSUS</th>{P.map((x) => <th key={x.period}>{PER[x.period]}{x.end ? <span className="mut"> {x.end.slice(0, 7)}</span> : ''}</th>)}</tr></thead>
         <tbody>
-          <tr className="grp"><td colSpan={P.length + 1}>EPS</td></tr>
+          <tr className="grp"><td colSpan={P.length + 1}><span>EPS</span></td></tr>
           {row('Average estimate', (x) => <b className="w">{money(x.eps.avg)}</b>)}{row('Low', (x) => money(x.eps.low))}{row('High', (x) => money(x.eps.high))}
           {row('Analysts', (x) => x.eps.n ?? '—')}{row('Year-ago EPS', (x) => money(x.eps.yearAgo))}
           {row('Growth', (x) => fracSg(x.eps.growth ?? x.growth, 1), (x) => cls(x.eps.growth ?? x.growth))}
-          <tr className="grp"><td colSpan={P.length + 1}>REVENUE</td></tr>
+          <tr className="grp"><td colSpan={P.length + 1}><span>REVENUE</span></td></tr>
           {row('Average estimate', (x) => <b className="w">{big(x.rev.avg)}</b>)}{row('Low', (x) => big(x.rev.low))}{row('High', (x) => big(x.rev.high))}
           {row('Analysts', (x) => x.rev.n ?? '—')}{row('Year-ago revenue', (x) => big(x.rev.yearAgo))}{row('Growth', (x) => fracSg(x.rev.growth, 1), (x) => cls(x.rev.growth))}
-          <tr className="grp"><td colSpan={P.length + 1}>EPS ESTIMATE TREND</td></tr>
+          <tr className="grp"><td colSpan={P.length + 1}><span>EPS ESTIMATE TREND</span></td></tr>
           {[['current', 'Current'], ['7daysAgo', '7 days ago'], ['30daysAgo', '30 days ago'], ['60daysAgo', '60 days ago'], ['90daysAgo', '90 days ago']].map(([k, l]) => <React.Fragment key={k}>{row(l, (x) => money(x.trend[k]))}</React.Fragment>)}
           {row('Change over 90 days', (x) => fracSg(x.trend.current && x.trend['90daysAgo'] ? x.trend.current / x.trend['90daysAgo'] - 1 : null, 1), (x) => cls(x.trend.current - x.trend['90daysAgo']))}
-          <tr className="grp"><td colSpan={P.length + 1}>REVISIONS</td></tr>
+          <tr className="grp"><td colSpan={P.length + 1}><span>REVISIONS</span></td></tr>
           {row('Up / down, last 7 days', (x) => <><span className="pos">{x.revisions.up7 ?? 0}</span> / <span className="neg">{x.revisions.down7 ?? 0}</span></>)}
           {row('Up / down, last 30 days', (x) => <><span className="pos">{x.revisions.up30 ?? 0}</span> / <span className="neg">{x.revisions.down30 ?? 0}</span></>)}
         </tbody>
-      </table>
+      </table></div>
       {e.history.length > 0 && <>
         <div className="kvh" style={{ margin: '6px' }}>EARNINGS SURPRISES · last {e.history.length} quarters</div>
         <div className="split2">
           <Canvas draw={draw} minH={160} />
-          <table className="t"><thead><tr><th className="l">QUARTER</th><th>ESTIMATE</th><th>ACTUAL</th><th>SURPRISE</th></tr></thead><tbody>
+          <div className="tsc"><table className="t"><thead><tr><th className="l">QUARTER</th><th>ESTIMATE</th><th>ACTUAL</th><th>SURPRISE</th></tr></thead><tbody>
             {e.history.slice().reverse().map((h) => <tr key={h.date}><td className="l">{dateLabel(h.date)}</td><td>{money(h.est)}</td><td className="w">{money(h.actual)}</td><td className={cls(h.surprise)}>{fracSg(h.surprise, 1)}</td></tr>)}
             <tr className="tot"><td className="l">BEAT RATE</td><td /><td /><td>{e.history.filter((h) => h.surprise > 0).length}/{e.history.length}</td></tr>
-          </tbody></table>
+          </tbody></table></div>
         </div></>}
       <Note>Consensus estimates, revisions and surprise history: Yahoo Finance.{SIMNOTE(p)} Rising estimates (positive revisions) tend to matter more to prices than the level of the estimate itself.</Note>
     </div>
@@ -154,9 +154,9 @@ export function HDSView({ sym, tick }) {
   EXP.view = () => ({ name: 'HDS_' + sym, header: ['holder', 'pct_held', 'shares', 'value', 'pct_change', 'report_date'], rows: h.inst.map((x) => [x.name, x.pct, x.shares, x.value, x.chg, x.date]) });
   const tbl = (title, rows) => rows.length > 0 && <>
     <div className="kvh" style={{ margin: '6px' }}>{title}</div>
-    <table className="t"><thead><tr><th className="l">HOLDER</th><th>% OF SHARES</th><th className="l" /><th>SHARES</th><th>VALUE</th><th>CHANGE</th><th>AS OF</th></tr></thead>
+    <div className="tsc"><table className="t"><thead><tr><th className="l">HOLDER</th><th>% OF SHARES</th><th className="l" /><th>SHARES</th><th>VALUE</th><th>CHANGE</th><th>AS OF</th></tr></thead>
       <tbody>{rows.map((x, i) => <tr key={i}><td className="l w">{x.name}</td><td className="b">{frac(x.pct, 2)}</td><td className="l"><Bar v={x.pct} max={rows[0].pct || 1} w={90} one /></td><td>{x.shares ? fbig(x.shares, 1) : '—'}</td><td>{x.value ? '$' + fbig(x.value, 1) : '—'}</td><td className={cls(x.chg)}>{fracSg(x.chg, 1)}</td><td className="dim">{dateLabel(x.date)}</td></tr>)}</tbody>
-    </table></>;
+    </table></div></>;
   return (
     <div>
       <Head title={`OWNERSHIP · ${sym}`}><span className="mut">{getMeta(sym).name}</span></Head>
@@ -195,7 +195,7 @@ export function EVTSView({ syms, onPick, tick }) {
     <div>
       <Head title="EARNINGS & DIVIDEND CALENDAR"><span className="mut">Your portfolio holdings and the ten largest S&P 500 companies</span></Head>
       {!rows.length ? <Empty msg="No upcoming events found." /> : (
-        <table className="t">
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">DATE</th><th>IN</th><th className="l">TICKER</th><th className="l">COMPANY</th><th className="l">EVENT</th><th>EPS EST</th><th>REVENUE EST</th><th>CONSENSUS</th></tr></thead>
           <tbody>{rows.map((r, i) => {
             const wk = r.date.slice(0, 8) + String(Math.floor((+r.date.slice(8)) / 7));
@@ -206,7 +206,7 @@ export function EVTSView({ syms, onPick, tick }) {
               <td className="l amb">{r.sym}</td><td className="l dim ell" style={{ maxWidth: 200 }}>{getMeta(r.sym).name}</td><td className={'l ' + (r.ev === 'EARNINGS' ? 'w' : 'dim')}>{r.ev}</td>
               <td>{r.est != null ? '$' + r.est.toFixed(2) : ''}</td><td>{r.rev ? '$' + fbig(r.rev, 1) : ''}</td><td className="dim">{r.rating ? RATING_LABEL(r.rating) : ''}</td></tr>;
           })}</tbody>
-        </table>)}
+        </table></div>)}
       <Note>Dates from Yahoo Finance; companies confirm earnings dates a few weeks ahead, so far-off dates are estimates (a date range means unconfirmed).{missing.length ? ` No data for ${missing.join(', ')}.` : ''}{!isLive() ? ' Simulated dates.' : ''} Click an event for estimates or dividend history.</Note>
     </div>
   );

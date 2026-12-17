@@ -77,13 +77,13 @@ export function OMONView({ sym, tick }) {
         <span className="mut">P/C OI</span><span>{ex.coi ? (ex.poi / ex.coi).toFixed(2) : '—'}</span>
         <Seg opts={[[5, '±5'], [10, '±10'], [20, '±20']]} val={width} set={setWidth} title="Strikes either side of the money" />
       </>} />
-      <table className="t om">
+      <div className="tsc"><table className="t om">
         <thead>
           <tr><th className="cs" colSpan={7}>CALLS</th><th className="cs" /><th className="cs" colSpan={7}>PUTS</th></tr>
           <tr><th>Δ</th><th>OI</th><th>VOL</th><th>IV%</th><th>LAST</th><th>ASK</th><th>BID</th><th className="c">STRIKE</th><th>BID</th><th>ASK</th><th>LAST</th><th>IV%</th><th>VOL</th><th>OI</th><th>Δ</th></tr>
         </thead>
         <tbody>{rows.map((x, i) => <tr key={x.K} className={x === ex.rows[atm] ? 'atm' : ''}>{cells(x.c, x.K, true)}<td className="k">{fx(x.K, x.K % 1 ? 2 : 0)}</td>{cells(x.p, x.K, false)}</tr>)}</tbody>
-      </table>
+      </table></div>
       <Note>{srcNote(ch, err)} Shaded = in the money; outlined row = nearest the spot.</Note>
     </div>
   );

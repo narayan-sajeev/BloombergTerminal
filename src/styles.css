@@ -37,6 +37,9 @@ a{color:var(--am)}
 .pt{color:#fff;font-weight:700;letter-spacing:.5px}
 .pctx{color:var(--yl);overflow:hidden;text-overflow:ellipsis}
 .sp{flex:1}
+.subr{display:contents}
+/* table scroller: layout-neutral on wide screens; on phones each wide table scrolls sideways on its own */
+.tsc{display:contents}
 .pb{flex:1;min-height:0;overflow:auto;position:relative;display:flex;flex-direction:column}
 .pb>*{flex:none}
 .fill{flex:1 1 auto!important;min-height:0;display:flex;flex-direction:column}
@@ -262,4 +265,19 @@ select.inp{height:20px;color:var(--yl)}
   .mtabs{display:flex;border-top:1px solid #333;background:#0a0a0a;padding-bottom:env(safe-area-inset-bottom,0px)}
   .mtab{flex:1 1 0;min-width:0;height:48px;padding:0 2px;background:none;border:0;border-top:2px solid transparent;color:#aaa;font:inherit;font-size:11px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
   .mtab.on{color:var(--yl);border-top-color:var(--yl);font-weight:700}
+  /* chart and view controls: one sideways-scrolling row under the title instead of several wrapped rows */
+  .sub>.sp{display:none}
+  .subr{display:flex;gap:6px;align-items:center;flex:1 0 100%;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .subr::-webkit-scrollbar{display:none}
+  .subr>*{flex:none}
+  /* wide tables scroll sideways on their own (headers and tabs stay put) and keep their first column in view */
+  .t td:first-child,.t th:first-child{position:sticky;left:0;background:#000;z-index:1;box-shadow:1px 0 0 #222}
+  .t th:first-child{z-index:2}
+  /* group rows (US EQUITY, EUROPE…) span the table, so their label sticks instead of the cell */
+  .t tr.grp td:first-child{position:static;box-shadow:none}
+  .t tr.grp td>span{position:sticky;left:6px;display:inline-block}
+  .tsc{display:block;overflow-x:auto;flex:none;max-width:100%}
+  /* CSV export isn't useful on a phone; the footer keeps just the live status and pause */
+  .p-work .ph .btn{display:none}
+  .bottom>.mut{display:none}
 }

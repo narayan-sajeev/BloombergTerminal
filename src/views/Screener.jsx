@@ -118,7 +118,7 @@ export function SCRView({ onPick }) {
         <button className="btn" onClick={() => { pick('ALL'); setSector('ALL'); }}>CLEAR</button>
       </div>
       <div className="scroll" style={{ flex: '1 1 auto' }}>
-        <table className="t">
+        <div className="tsc"><table className="t">
           <thead><tr>
             <th className="l">#</th><th className="l">TICKER</th><th className="l">NAME</th><th className="l">SECTOR</th>
             {COLS.map(([k, l, , d, tip]) => <th key={k} className="click" title={(tip ? tip + ' · ' : '') + 'click to sort'} onClick={() => setSort((x) => (x[0] === k ? [k, -x[1]] : [k, d]))}>{l}{sort[0] === k ? (sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>)}
@@ -135,7 +135,7 @@ export function SCRView({ onPick }) {
               })}
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
         {!shown.length && <Empty msg="No company passes every filter." />}
       </div>
       <Note>

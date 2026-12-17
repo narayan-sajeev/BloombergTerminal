@@ -60,7 +60,7 @@ export function BacktestPane({ bt, setBt, mode, setMode, tick }) {
       {head}
       <div className="bt">
         <div className="btl">
-          <table className="t">
+          <div className="tsc"><table className="t">
             <thead><tr><th className="l">METRIC</th><th>STRATEGY</th><th>BUY & HOLD</th></tr></thead>
             <tbody>
               {ROWS.map(([l, key, f, sg, dir]) => {
@@ -71,7 +71,7 @@ export function BacktestPane({ bt, setBt, mode, setMode, tick }) {
               <tr><td className="l dimc">SIGNAL TODAY</td><td className={'b ' + (R.S.signal === 'BUY' || R.S.signal === 'LONG' ? 'pos' : 'neg')}>{R.S.signal}</td><td className="pos b">LONG</td></tr>
               <tr><td className="l dimc">STATE</td><td colSpan={2} className="amb">{R.state}</td></tr>
             </tbody>
-          </table>
+          </table></div>
           <div className="note">
             Long/flat. Signal at the close, position from the next bar (no look-ahead). {COST * 1e4}bp per trade. rf = 0.
             {' '}{R.adjusted ? 'Dividend-adjusted (total return).' : 'Price return (no dividend data).'}

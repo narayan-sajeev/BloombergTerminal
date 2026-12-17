@@ -53,14 +53,14 @@ export function ECOView({ tick }) {
       <Head title="U.S. ECONOMY"><span className="mut">latest release of each series · click a row to chart it</span></Head>
       <div className="row2" style={{ flex: 1, minHeight: 0 }}>
         <div className="scroll">
-          <table className="t">
+          <div className="tsc"><table className="t">
             <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th><th className="l">TREND</th></tr></thead>
             <tbody>{ECO.map((d) => {
               const s = series[d.id], n = s ? s.v.length : 0, last = n ? s.v[n - 1] : null, prev = n > 1 ? s.v[n - 2] : null;
               const head = d.g !== group ? (group = d.g) : null;
               return (
                 <React.Fragment key={d.id}>
-                  {head && <tr className="grp"><td colSpan={6}>{head}</td></tr>}
+                  {head && <tr className="grp"><td colSpan={6}><span>{head}</span></td></tr>}
                   <tr className={'click' + (d.id === sel ? ' sel' : '')} onClick={() => setSel(d.id)}>
                     <td className="l w">{d.name}</td><td className="b">{fmtV(d, last)}</td><td className="dim">{fmtV(d, prev)}</td>
                     <td className={cls(last - prev)}>{last == null || prev == null ? '—' : fsg(last - prev, 2)}</td><td className="dim">{n ? dateLabel(s.dates[n - 1]) : '—'}</td>
@@ -69,7 +69,7 @@ export function ECOView({ tick }) {
                 </React.Fragment>
               );
             })}</tbody>
-          </table>
+          </table></div>
           {Object.keys(st.data.errors || {}).length > 0 && <Note>Unavailable: {Object.keys(st.data.errors).join(', ')} <button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button></Note>}
         </div>
         <Canvas draw={draw} onPan={onPan} />
@@ -95,13 +95,13 @@ export function CFView({ sym }) {
   return (
     <div>
       <Head title={sym} right={<Seg opts={FORM_GROUPS} val={g} set={setG} />}><span className="dim">{st.data.name}</span><span className="mut">CIK {st.data.cik} · {rows.length} filings</span></Head>
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">FILED</th><th className="l">FORM</th><th className="l">PERIOD</th><th className="l">DESCRIPTION</th><th className="l">LINKS</th></tr></thead>
         <tbody>{rows.map((f, i) => (
           <tr key={i}><td className="l">{f.date}</td><td className="l amb">{f.form}</td><td className="l dim">{f.period || ''}</td><td className="l ell" style={{ maxWidth: 420 }}>{f.desc}</td>
             <td className="l">{f.url && <a className="lnk" href={f.url} target="_blank" rel="noopener noreferrer">DOCUMENT ↗</a>} <a className="lnk mut" href={f.index} target="_blank" rel="noopener noreferrer">INDEX ↗</a></td></tr>
         ))}</tbody>
-      </table>
+      </table></div>
       <Note>Source: SEC EDGAR submissions, most recent 150 filings. Links open on sec.gov.</Note>
     </div>
   );
@@ -130,7 +130,7 @@ export function INSView({ sym }) {
         {stat('NET', (bought - sold >= 0 ? '+$' : '-$') + fbig(Math.abs(bought - sold)), cls(bought - sold))}{stat('TRANSACTIONS', String(all.length))}
       </div>
       {!rows.length ? <Empty msg="No matching transactions in the recent filings." /> : (
-        <table className="t">
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">DATE</th><th className="l">INSIDER</th><th className="l">ROLE</th><th className="l">TRANSACTION</th><th>SHARES</th><th>PRICE</th><th>VALUE</th><th>OWNED AFTER</th><th className="l" /></tr></thead>
           <tbody>{rows.map((r, i) => (
             <tr key={i}><td className="l">{r.date}</td><td className="l w">{r.owner}</td><td className="l dim ell" style={{ maxWidth: 180 }}>{r.role}</td>
@@ -138,7 +138,7 @@ export function INSView({ sym }) {
               <td className={r.ad === 'A' ? 'pos' : r.ad === 'D' ? 'neg' : ''}>{r.ad === 'D' ? '-' : '+'}{fx(r.shares, 0)}</td><td>{r.price ? fx(r.price) : '—'}</td>
               <td>{r.price ? '$' + fbig(val(r)) : '—'}</td><td className="dim">{fx(r.after, 0)}</td><td className="l"><a className="lnk mut" href={r.url} target="_blank" rel="noopener noreferrer">FILING ↗</a></td></tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
       <Note>P = open-market purchase, S = open-market sale. Grants (A), option exercises (M) and tax withholding (F) are routine compensation events and say little about insider views. Source: SEC EDGAR Form 4.</Note>
     </div>
@@ -172,18 +172,18 @@ export function DVDView({ sym }) {
             {stat('CONSECUTIVE RAISES', streak ? `${streak} years` : '—', 'w', 'Calendar years in a row with a higher total')}
           </div>
           <div className="split2">
-            <table className="t">
+            <div className="tsc"><table className="t">
               <thead><tr><th className="l">YEAR</th><th>PAYMENTS</th><th>TOTAL / SHARE</th><th>CHANGE</th></tr></thead>
               <tbody>{years.slice().reverse().map((y, i, a) => { const p = byYear[a[i + 1]]; const ch = p && y !== thisYear ? (byYear[y].amt / p.amt - 1) * 100 : null; return <tr key={y}><td className="l">{y}{y === thisYear ? ' YTD' : ''}</td><td>{byYear[y].n}</td><td className="w">${byYear[y].amt.toFixed(4)}</td><td className={cls(ch)}>{fpct(ch, 1)}</td></tr>; })}</tbody>
-            </table>
-            <table className="t">
+            </table></div>
+            <div className="tsc"><table className="t">
               <thead><tr><th className="l">EX-DATE</th><th>AMOUNT</th><th>CHANGE</th></tr></thead>
               <tbody>{divs.slice(-16).reverse().map((d, i, a) => { const p = a[i + 1]; const ch = p ? (d.amt / p.amt - 1) * 100 : null; return <tr key={d.t}><td className="l">{dateLabel(d.t)}</td><td className="w">${d.amt.toFixed(4)}</td><td className={cls(ch)}>{ch && Math.abs(ch) > 0.05 ? fpct(ch, 1) : ''}</td></tr>; })}</tbody>
-            </table>
+            </table></div>
           </div>
         </>
       )}
-      {splits.length > 0 && <><div className="kvh" style={{ margin: 6 }}>STOCK SPLITS</div><table className="t" style={{ maxWidth: 360 }}><tbody>{splits.map((s) => <tr key={s.t}><td className="l">{dateLabel(s.t)}</td><td className="amb">{s.num}-for-{s.den}</td></tr>)}</tbody></table></>}
+      {splits.length > 0 && <><div className="kvh" style={{ margin: 6 }}>STOCK SPLITS</div><div className="tsc"><table className="t" style={{ maxWidth: 360 }}><tbody>{splits.map((s) => <tr key={s.t}><td className="l">{dateLabel(s.t)}</td><td className="amb">{s.num}-for-{s.den}</td></tr>)}</tbody></table></div></>}
       <Note>Amounts are per share as Yahoo reports them (split-adjusted). Ex-dividend dates; payment dates are a few weeks later.</Note>
     </div>
   );

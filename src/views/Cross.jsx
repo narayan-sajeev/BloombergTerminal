@@ -42,13 +42,13 @@ export function MONView({ kind, onPick, tick }) {
   return (
     <div>
       <Head title={def.title} right={<><span className="mut">BAR:</span><Seg opts={PERIODS} val={p} set={setP} /><Seg opts={[[false, 'GROUPED'], [true, 'RANKED']]} val={rank} set={setRank} /></>} />
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">NAME</th><th className="l">{colLabel}</th>{kind === 'CRYPTO' && <th>MKT CAP</th>}<th>LAST</th>
           {PERIODS.map((k) => <th key={k} className={'click' + (k === p ? ' amb' : '')} onClick={() => setP(k)}>{k}{['3Y', '5Y'].includes(k) ? ' ANN' : ''}</th>)}
           <th className="l">{p}</th><th>VOL 1Y</th><th className="l">52-WEEK RANGE</th><th className="l">3M</th></tr></thead>
         <tbody>{groups.map(({ g, rows }) => (
           <React.Fragment key={g}>
-            {(def.groups.length > 1) && <tr className="grp"><td colSpan={19}>{g}</td></tr>}
+            {(def.groups.length > 1) && <tr className="grp"><td colSpan={19}><span>{g}</span></td></tr>}
             {rows.map((x) => (
               <tr key={x.sym} className="click" onClick={() => onPick(x.sym)} title={x.sym}>
                 <td className="l w">{x.name}{isSimSym(x.sym) && <span className="neg nm"> SIM</span>}</td>
@@ -64,7 +64,7 @@ export function MONView({ kind, onPick, tick }) {
             ))}
           </React.Fragment>
         ))}</tbody>
-      </table>
+      </table></div>
       <Note>{def.note} 3Y and 5Y are annualized. Click a row to open it; RANKED sorts each group by the selected period.{missing.length ? <span className="neg"> No data: {missing.join(', ')}.</span> : null}</Note>
     </div>
   );

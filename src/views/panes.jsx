@@ -16,12 +16,12 @@ export function watchGroups() {
 export function Watchlist({ active, onPick, tick }) {
   const groups = watchGroups();
   return (
-    <table className="t">
+    <div className="tsc"><table className="t">
       <thead><tr><th className="l" title={WATCH_NOTE}>SYMBOL ⓘ</th><th>LAST</th><th>CHG</th><th>%CHG</th></tr></thead>
       <tbody>
         {groups.map(({ g, syms }) => (
           <React.Fragment key={g}>
-            <tr className="grp"><td colSpan={4}>{g}</td></tr>
+            <tr className="grp"><td colSpan={4}><span>{g}</span></td></tr>
             {syms.map((s) => {
               const q = quote(s), dp = dps(s), m = getMeta(s), d = S.dir[s], rate = m.type === 'RATE';
               return (
@@ -36,7 +36,7 @@ export function Watchlist({ active, onPick, tick }) {
           </React.Fragment>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -62,9 +62,9 @@ export function NewsPane({ sym, mode, tick, onOpen }) {
   if (!items) return <Loading what="HEADLINES FROM YAHOO FINANCE RSS" />;
   if (!items.length) return <Empty msg={rn && rn.err ? `Headlines unavailable: ${rn.err}` : `No recent headlines for ${key}.`} />;
   return (
-    <table className="t nw">
+    <div className="tsc"><table className="t nw">
       <thead><tr><th className="l" style={{ width: 'calc(11ch + 14px)' }}>TIME (NY)</th><th className="l" style={{ width: 'calc(10ch + 14px)' }}>SOURCE</th><th className="l">HEADLINE <span className="mut">· {live ? 'Yahoo Finance RSS' : 'simulated from simulated prices'}</span></th></tr></thead>
       <tbody>{items.map((it) => <tr key={it.id} className="click" onClick={() => onOpen(it)}><td className="l dimc">{timeLabel(it.ts)}</td><td className="l src">{it.src}</td><td className="h">{it.head}</td></tr>)}</tbody>
-    </table>
+    </table></div>
   );
 }

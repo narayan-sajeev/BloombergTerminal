@@ -4,7 +4,7 @@ import { getBars, getMeta, quote, dps, isLive, isSimSym, api, S, windowStart, si
 import { sma, bollinger, rsi, macd, alignCloses, simpleReturns, std, mean, pearson, beta, maxDrawdown } from '../lib/analytics.js';
 import { fx, fsg, fpct, cls } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
-import { Canvas, Head, Seg, Empty, usePan, useFullHistory } from '../ui.jsx';
+import { Canvas, Head, Seg, Empty, usePan, useFullHistory, TOUCH } from '../ui.jsx';
 import { fullBars, fullEvents } from '../lib/funds.js';
 import { EXP } from '../lib/exporter.js';
 
@@ -137,7 +137,9 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
         {earnOk && earnOk.next && earnOk.next >= new Date().toISOString().slice(0, 10) && <span className="mut" title="Next expected earnings release (Yahoo Finance)">NEXT EARNINGS <span className="amb">{earnOk.next}</span></span>}
-        {pan === 0 && <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>}
+        {pan === 0 && (TOUCH
+          ? <span className="mut" title="Tap for prices, drag one finger to measure, drag two fingers sideways to move back and forward in time.">DRAG TO MEASURE · 2 FINGERS ⇆ TO PAN</span>
+          : <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>)}
       </Head>
       <Canvas draw={draw} onPan={onPan} />
     </div>

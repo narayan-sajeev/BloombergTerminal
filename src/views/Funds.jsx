@@ -91,7 +91,7 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
   if (st.loading) body = <Loading what="FUND DATA (one-time download of full histories)" />;
   else if (st.err) body = <Empty msg={'Could not load funds: ' + st.err} />;
   else if (mode === 'TABLE') body = (
-    <table className="t">
+    <div className="tsc"><table className="t">
       <thead><tr><th className="l">✓</th><th className="l">THEME</th><th className="l">LARGEST FUND</th><th className="l" title="Other funds with the same exposure, largest first: click to show them">ALSO</th>
         {COLS.map(([k, l, , d, tip]) => <th key={k} className="click" title={(tip || '') + ' · click to sort'} onClick={() => setSort((x) => (x && x[0] === k ? [k, -x[1]] : [k, d || -1]))}>{l}{sort && sort[0] === k ? (sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>)}</tr></thead>
       <tbody>{sorted.map((r) => {
@@ -114,7 +114,7 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
           </React.Fragment>
         );
       })}</tbody>
-    </table>
+    </table></div>
   );
   else if (mode === 'RISK/RETURN') body = <Scatter rows={chartRows} per={per} setPer={setPer} rf={rf} onPick={onPick} />;
   else if (mode === 'QUILT') body = <Quilt rows={chartRows} onPick={onPick} />;
@@ -158,14 +158,14 @@ function Scatter({ rows, per, setPer, rf, onPick }) {
     <div className="fill">
       <div className="sub"><span className="mut">RISK vs RETURN over</span><Seg opts={['1Y', '3Y', '5Y', '10Y']} val={per} set={setPer} /><span className="sp" />{missing.length > 0 && <span className="mut">not enough history: {missing.join(' ')}</span>}</div>
       <Canvas draw={draw} onClick={(e, hv) => { if (!hv) return; }} minH={260} />
-      <table className="t">
+      <div className="tsc"><table className="t">
         <thead><tr><th className="l">RANKED BY SHARPE ({per})</th><th>RETURN</th><th>VOL</th><th>SHARPE</th><th>SORTINO</th><th>MAX DD</th><th>BETA</th><th>UP CAPTURE</th><th>DOWN CAPTURE</th></tr></thead>
         <tbody>{[...pts].filter((p) => p.sym !== BENCH || !p.label.includes('bench')).sort((a, b) => (b.st.sharpe ?? -9) - (a.st.sharpe ?? -9)).map((p) => (
           <tr key={p.sym} className="click" onClick={() => onPick(p.sym, 'DES')}><td className="l"><span style={{ color: p.color }}>■</span> <span className="amb">{p.sym}</span> <span className="dim">{p.name}</span></td>
             <td className={cls(p.y)}>{fpct(p.y, 1)}</td><td>{p.x.toFixed(1)}%</td><td className="b">{p.st.sharpe == null ? '—' : p.st.sharpe.toFixed(2)}</td><td>{p.st.sortino == null ? '—' : p.st.sortino.toFixed(2)}</td>
             <td className="neg">{frac(p.st.mdd, 1)}</td><td>{p.st.beta == null ? '—' : p.st.beta.toFixed(2)}</td><td>{p.st.upCap == null ? '—' : frac(p.st.upCap, 0)}</td><td>{p.st.downCap == null ? '—' : frac(p.st.downCap, 0)}</td></tr>
         ))}</tbody>
-      </table>
+      </table></div>
     </div>
   );
 }
@@ -182,7 +182,7 @@ function Quilt({ rows, onPick }) {
   const n = Math.max(...data.years.map((y) => data.per.filter((p) => p.ys[y]).length), 0);
   return (
     <div style={{ overflow: 'auto' }}>
-      <table className="t quilt">
+      <div className="tsc"><table className="t quilt">
         <thead><tr><th className="l">RANK</th>{data.years.map((y) => <th key={y} className="c">{y}{y === new Date().getUTCFullYear() ? ' YTD' : ''}</th>)}</tr></thead>
         <tbody>{Array.from({ length: n }, (_, k) => (
           <tr key={k}><td className="l dim">#{k + 1}</td>{data.years.map((y) => {
@@ -193,7 +193,7 @@ function Quilt({ rows, onPick }) {
               style={{ borderLeft: `3px solid ${p.color}`, opacity: on ? 1 : 0.25, background: heat(p.ys[y].ret / 0.35) }}><b style={{ color: p.color }}>{p.sym}</b><br /><span className={cls(p.ys[y].ret)}>{pct1(p.ys[y].ret)}</span></td>;
           })}</tr>
         ))}</tbody>
-      </table>
+      </table></div>
       <Note>Each column ranks the funds by calendar-year total return, best at the top. Hover a fund to trace it across years; leadership rotates more than most people expect.</Note>
     </div>
   );
@@ -301,7 +301,7 @@ function CompSummary({ syms, D }) {
     <div className="cmpg">
       <div>
         <div className="kvh">PROFILE</div>
-        <table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
           <tr><td className="l">Type</td>{facts.map((f) => <td key={f.s}>{f.type}</td>)}</tr>
           <tr><td className="l">Category</td>{facts.map((f) => <td key={f.s} className="ell" style={{ maxWidth: 120 }} title={f.cat}>{f.cat}</td>)}</tr>
           <Row label="Inception / first data" vals={facts.map((f) => f.first)} fmt={(v) => dateLabel(v)} />
@@ -310,21 +310,21 @@ function CompSummary({ syms, D }) {
           <Row label="Yield (TTM)" vals={facts.map((f) => f.yld)} fmt={(v) => frac(v, 2)} dir={1} />
           <Row label="Price" vals={facts.map((f) => f.px)} fmt={(v) => fx(v)} />
           <tr><td className="l">Cost of $10K / year</td>{facts.map((f) => <td key={f.s}>{f.er == null ? '—' : '$' + (f.er * 1e4).toFixed(0)}</td>)}</tr>
-        </tbody></table>
+        </tbody></table></div>
         <div className="kvh">TRAILING TOTAL RETURNS <span className="mut">(3Y+ annualized)</span></div>
-        <table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
           {TR_KEYS.map((k) => { const vals = D.tr.map((t) => (t[k] ? annOr(t[k]) : null)); if (vals.every((v) => v == null)) return null; return <Row key={k} label={k === 'SI' ? 'Since inception' : k} vals={vals} fmt={pct1} dir={1} tip={k === 'SI' ? D.tr.map((t, i) => `${syms[i]} from ${t.SI && t.SI.from}`).join(' · ') : null} />; })}
-        </tbody></table>
+        </tbody></table></div>
       </div>
       <div>
         <div className="kvh">RISK & RETURN · MONTHLY RETURNS {dateLabel(D.start)} → {dateLabel(D.last)}</div>
-        <table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
           {RISK_ROWS.map(([k, l, f, dir]) => <Row key={k} label={l} vals={D.risk.map((r) => (r ? r[k] : null))} fmt={f} dir={dir} />)}
-        </tbody></table>
+        </tbody></table></div>
         <div className="kvh">CORRELATION OF MONTHLY RETURNS</div>
-        <table className="t"><thead><tr><th className="l" />{syms.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
           {syms.map((a, i) => <tr key={a}><td className="l amb">{a}</td>{syms.map((b, j) => <td key={b} style={{ background: i === j ? '#111' : heat(corr[i][j] == null ? NaN : corr[i][j]) }}>{corr[i][j] == null ? '—' : corr[i][j].toFixed(2)}</td>)}</tr>)}
-        </tbody></table>
+        </tbody></table></div>
       </div>
       <Note>Amber marks the best value in each row. Statistics use month-end total returns (dividends reinvested) over the window shown; Sharpe and Sortino use the current 3-month T-bill yield. Up/down capture: the fund's return in months when {BENCH} rose / fell, relative to {BENCH} (below 100% on the way down is good).</Note>
     </div>
@@ -344,11 +344,11 @@ function CompGrowth({ syms, D, log }) {
   return (
     <div className="fill">
       <Canvas draw={draw} minH={240} />
-      <table className="t"><thead><tr><th className="l">$10,000 INVESTED {dateLabel(D.start)}</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+      <div className="tsc"><table className="t"><thead><tr><th className="l">$10,000 INVESTED {dateLabel(D.start)}</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
         <tr><td className="l">Ending value</td>{ends.map((v, i) => <td key={i} className="w b">{'$' + fx(v, 0)}</td>)}</tr>
         <tr><td className="l">Total return</td>{ends.map((v, i) => <td key={i} className={cls(v - 1e4)}>{fracSg(v / 1e4 - 1, 1)}</td>)}</tr>
         <tr><td className="l">Annualized</td>{ends.map((v, i) => <td key={i} className={cls(v - 1e4)}>{fracSg(Math.pow(v / 1e4, 1 / yrs) - 1, 2)}</td>)}</tr>
-      </tbody></table>
+      </tbody></table></div>
     </div>
   );
 }
@@ -363,7 +363,7 @@ function CompAnnual({ syms, D }) {
   return (
     <div className="fill">
       <Canvas draw={draw} minH={200} />
-      <table className="t"><thead><tr><th className="l">YEAR</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}<th>SPREAD</th></tr></thead><tbody>
+      <div className="tsc"><table className="t"><thead><tr><th className="l">YEAR</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}<th>SPREAD</th></tr></thead><tbody>
         {years.slice().reverse().map((y) => { const vals = ys.map((m) => (m[y] ? m[y].ret : null)), bi = bestIdx(vals, 1), ok = vals.filter((v) => v != null);
           return <tr key={y}><td className="l">{y}{ys.some((m) => m[y] && m[y].ytd) ? ' YTD' : ys.some((m) => m[y] && m[y].partial) ? ' (part)' : ''}</td>{vals.map((v, i) => <td key={i} className={(i === bi ? 'b ' : '') + cls(v)} style={{ background: v == null ? null : heat(v / 0.35) }}>{pct1(v)}</td>)}<td className="dim">{ok.length > 1 ? frac(Math.max(...ok) - Math.min(...ok), 1) : '—'}</td></tr>; })}
         <tr className="tot"><td className="l">AVERAGE (full years)</td>{syms.map((_, i) => <td key={i}>{pct1(stat(i, (v) => v.reduce((a, x) => a + x, 0) / v.length))}</td>)}<td /></tr>
@@ -371,7 +371,7 @@ function CompAnnual({ syms, D }) {
         <tr><td className="l">Worst year</td>{syms.map((_, i) => <td key={i} className="neg">{pct1(stat(i, (v) => Math.min(...v)))}</td>)}<td /></tr>
         <tr><td className="l">Positive years</td>{syms.map((_, i) => <td key={i}>{stat(i, (v) => `${v.filter((x) => x > 0).length}/${v.length}`) || '—'}</td>)}<td /></tr>
         <tr><td className="l">Years ranked #1</td>{syms.map((_, i) => <td key={i}>{years.filter((y) => bestIdx(ys.map((m) => (m[y] ? m[y].ret : null)), 1) === i).length}</td>)}<td /></tr>
-      </tbody></table>
+      </tbody></table></div>
     </div>
   );
 }
@@ -389,12 +389,12 @@ function CompRolling({ syms, D, roll, setRoll }) {
     <div className="fill">
       <div className="sub"><span className="mut">WINDOW</span><Seg opts={['1Y', '3Y', '5Y', '10Y']} val={roll} set={setRoll} /></div>
       {g.dates.length < 3 ? <Empty msg={`Not enough common history for ${roll} rolling windows.`} /> : <Canvas draw={draw} minH={220} />}
-      <table className="t"><thead><tr><th className="l">ROLLING {roll} (annualized)</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+      <div className="tsc"><table className="t"><thead><tr><th className="l">ROLLING {roll} (annualized)</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
         {[['Latest', (v) => v[v.length - 1]], ['Median', med], ['Best', (v) => Math.max(...v)], ['Worst', (v) => Math.min(...v)], ['% of windows positive', (v) => v.filter((x) => x > 0).length / v.length, true]].map(([l, f, p]) => (
           <tr key={l}><td className="l">{l}</td>{g.rs.map((r, i) => { const v = r.map((x) => x.v); const x = v.length ? f(v) : null; return <td key={i} className={p ? '' : cls(x)}>{p ? frac(x, 0) : pct1(x)}</td>; })}</tr>
         ))}
         <tr><td className="l">Windows</td>{g.rs.map((r, i) => <td key={i} className="dim">{r.length}</td>)}</tr>
-      </tbody></table>
+      </tbody></table></div>
       <Note>Each point is the annualized return over the preceding {roll}. Rolling windows show how consistent a fund's results were, not just the single start date a trailing return depends on.</Note>
     </div>
   );
@@ -414,14 +414,14 @@ function CompDrawdown({ syms, D }) {
   return (
     <div className="fill">
       <Canvas draw={draw} minH={220} />
-      <table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
+      <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
         <tr><td className="l">Max drawdown</td>{info.map((x, i) => <td key={i} className="neg b">{frac(x.mdd, 1)}</td>)}</tr>
         <tr><td className="l">Peak</td>{info.map((x, i) => <td key={i}>{dateLabel(x.peak)}</td>)}</tr>
         <tr><td className="l">Trough</td>{info.map((x, i) => <td key={i}>{dateLabel(x.trough)}</td>)}</tr>
         <tr><td className="l">Recovered</td>{info.map((x, i) => <td key={i} className={x.rec ? '' : 'neg'}>{x.rec ? dateLabel(x.rec) : 'not yet'}</td>)}</tr>
         <tr><td className="l">Peak to recovery</td>{info.map((x, i) => <td key={i}>{x.rec ? `${Math.round(yearsBetween(x.peak, x.rec) * 12)} months` : '—'}</td>)}</tr>
         <tr><td className="l">Current drawdown</td>{info.map((x, i) => <td key={i} className={cls(x.cur)}>{frac(x.cur, 1)}</td>)}</tr>
-      </tbody></table>
+      </tbody></table></div>
     </div>
   );
 }
@@ -442,30 +442,30 @@ function CompHoldings({ syms, onPick }) {
       <div>
         {funds.length > 1 && <>
           <div className="kvh">OVERLAP OF TOP HOLDINGS <span className="mut">(sum of the smaller weight in each shared holding)</span></div>
-          <table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
+          <div className="tsc"><table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
             {funds.map((a, i) => <tr key={a}><td className="l amb">{a}</td>{funds.map((b, j) => { const o = holdingsOverlap(F[i].holdings, F[j].holdings); return <td key={b} style={{ background: i === j ? '#111' : heat(o.w * 2) }}>{i === j ? '—' : `${frac(o.w, 1)} (${o.n})`}</td>; })}</tr>)}
-          </tbody></table>
+          </tbody></table></div>
         </>}
         <div className="kvh">ASSET ALLOCATION</div>
-        <table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
           {assets.map((k) => <tr key={k}><td className="l">{k[0].toUpperCase() + k.slice(1)}</td>{F.map((f, i) => <td key={i}>{frac(f.assets[k], 1)}</td>)}</tr>)}
-        </tbody></table>
+        </tbody></table></div>
         {secs.length > 0 && <><div className="kvh">SECTOR WEIGHTS</div>
-          <table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
+          <div className="tsc"><table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
             {secs.sort((a, b) => (secW[0][b] || 0) - (secW[0][a] || 0)).map((k) => <tr key={k}><td className="l">{k}</td>{secW.map((w, i) => <td key={i} style={{ background: heat((w[k] || 0) * 2.5) }}>{frac(w[k] || 0, 1)}</td>)}</tr>)}
-          </tbody></table></>}
+          </tbody></table></div></>}
         <div className="kvh">CHARACTERISTICS</div>
-        <table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
+        <div className="tsc"><table className="t"><thead><tr><th className="l" />{funds.map((s) => <th key={s}>{s}</th>)}</tr></thead><tbody>
           {[['P/E', (f) => f.equity && f.equity.pe, (v) => (v ? v.toFixed(1) + 'x' : '—')], ['P/B', (f) => f.equity && f.equity.pb, (v) => (v ? v.toFixed(1) + 'x' : '—')],
             ['Duration (yrs)', (f) => f.bond && f.bond.duration, (v) => (v ? v.toFixed(1) : '—')], ['Turnover', (f) => f.turnover, (v) => frac(v, 0)],
             ['Top-10 concentration', (f) => f.holdings.reduce((a, h) => a + h.w, 0), (v) => frac(v, 1)]].map(([l, g, f]) => <tr key={l}><td className="l">{l}</td>{F.map((x, i) => <td key={i}>{f(g(x))}</td>)}</tr>)}
-        </tbody></table>
+        </tbody></table></div>
       </div>
       <div>
         {funds.map((s, i) => (
           <div key={s}>
             <div className="kvh"><span style={{ color: PAL(syms.indexOf(s)) }}>■</span> {s} · TOP HOLDINGS</div>
-            <table className="t"><tbody>{F[i].holdings.map((h, k) => <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb" style={{ width: 70 }}>{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 220 }}>{h.name}</td><td>{frac(h.w, 2)}</td><td className="l"><Bar v={h.w} max={F[i].holdings[0] ? F[i].holdings[0].w : 1} w={70} one /></td></tr>)}</tbody></table>
+            <div className="tsc"><table className="t"><tbody>{F[i].holdings.map((h, k) => <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb" style={{ width: 70 }}>{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 220 }}>{h.name}</td><td>{frac(h.w, 2)}</td><td className="l"><Bar v={h.w} max={F[i].holdings[0] ? F[i].holdings[0].w : 1} w={70} one /></td></tr>)}</tbody></table></div>
           </div>
         ))}
       </div>
@@ -510,23 +510,23 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
         <KV title="FUND" rows={facts} />
         <div>
           <div className="kvh">TOTAL RETURNS <span className="mut">(3Y+ annualized)</span></div>
-          <table className="t"><thead><tr><th className="l" /><th>{sym}</th>{fund && <th title="Yahoo / Morningstar category average">CATEGORY</th>}<th>{BENCH}</th></tr></thead><tbody>
+          <div className="tsc"><table className="t"><thead><tr><th className="l" /><th>{sym}</th>{fund && <th title="Yahoo / Morningstar category average">CATEGORY</th>}<th>{BENCH}</th></tr></thead><tbody>
             {TRS.map((k) => { const v = tr[k] ? annOr(tr[k]) : null, bv = btr[k] ? annOr(btr[k]) : null, cv = fund && fund.trailingCat[k];
               if (v == null && k !== 'SI') return null;
               return <tr key={k}><td className="l" title={k === 'SI' && pts ? `From ${dateLabel(pts[0].t)}, the first price Yahoo has` : ''}>{k === 'SI' ? `Since ${yr(pts && pts[0].t)}` : k}</td><td className={'b ' + cls(v)}>{pct1(v)}</td>{fund && <td className="dim">{cv == null ? '—' : pct1(cv)}</td>}<td className={cls(bv)}>{k === 'SI' ? '' : pct1(bv)}</td></tr>; })}
-          </tbody></table>
+          </tbody></table></div>
           {fund && fund.risk.length > 0 && <>
             <div className="kvh">RISK <span className="mut">fund · category in grey</span></div>
-            <table className="t"><thead><tr><th className="l" />{[...fund.risk].sort((a, b) => parseInt(a.period) - parseInt(b.period)).map((r) => <th key={r.period}>{String(r.period).toUpperCase()}</th>)}</tr></thead><tbody>
+            <div className="tsc"><table className="t"><thead><tr><th className="l" />{[...fund.risk].sort((a, b) => parseInt(a.period) - parseInt(b.period)).map((r) => <th key={r.period}>{String(r.period).toUpperCase()}</th>)}</tr></thead><tbody>
               {[['Std dev %', 'stdDev', (v) => (v == null ? '—' : v.toFixed(1))], ['Sharpe', 'sharpeRatio', (v) => (v == null ? '—' : v.toFixed(2))], ['Beta', 'beta', (v) => (v == null ? '—' : v.toFixed(2))],
                 ['Alpha', 'alpha', (v) => (v == null ? '—' : v.toFixed(2))], ['R²', 'rSquared', (v) => (v == null ? '—' : v.toFixed(0))]].map(([l, k, fm]) => (
                 <tr key={k}><td className="l">{l}</td>{[...fund.risk].sort((a, b) => parseInt(a.period) - parseInt(b.period)).map((r) => <td key={r.period} title={r.cat && r.cat[k] != null ? `Category: ${fm(r.cat[k])}` : ''}>{fm(r[k])}<span className="mut sm">{r.cat && r.cat[k] != null ? ` ${fm(r.cat[k])}` : ''}</span></td>)}</tr>))}
-            </tbody></table></>}
+            </tbody></table></div></>}
         </div>
         <div>
           <div className="kvh">ALLOCATION</div>
-          {fund ? <table className="t"><tbody>{Object.entries(fund.assets).filter(([, v]) => v > 0.001).sort((a, b) => b[1] - a[1]).map(([k, v]) => <tr key={k}><td className="l">{k[0].toUpperCase() + k.slice(1)}</td><td>{frac(v, 1)}</td><td className="l"><Bar v={v} max={1} w={60} one /></td></tr>)}</tbody></table> : <div className="mut">—</div>}
-          {fund && fund.sectors.length > 0 && <><div className="kvh">SECTORS</div><table className="t"><tbody>{fund.sectors.slice(0, 11).map((x) => <tr key={x.k}><td className="l ell" style={{ maxWidth: 150 }}>{gicsName(x.k)}</td><td>{frac(x.w, 1)}</td><td className="l"><Bar v={x.w} max={fund.sectors[0].w} w={60} one /></td></tr>)}</tbody></table></>}
+          {fund ? <div className="tsc"><table className="t"><tbody>{Object.entries(fund.assets).filter(([, v]) => v > 0.001).sort((a, b) => b[1] - a[1]).map(([k, v]) => <tr key={k}><td className="l">{k[0].toUpperCase() + k.slice(1)}</td><td>{frac(v, 1)}</td><td className="l"><Bar v={v} max={1} w={60} one /></td></tr>)}</tbody></table></div> : <div className="mut">—</div>}
+          {fund && fund.sectors.length > 0 && <><div className="kvh">SECTORS</div><div className="tsc"><table className="t"><tbody>{fund.sectors.slice(0, 11).map((x) => <tr key={x.k}><td className="l ell" style={{ maxWidth: 150 }}>{gicsName(x.k)}</td><td>{frac(x.w, 1)}</td><td className="l"><Bar v={x.w} max={fund.sectors[0].w} w={60} one /></td></tr>)}</tbody></table></div></>}
           {fund && fund.bond && (fund.bond.duration || (fund.bond.ratings || []).length > 0) && <><div className="kvh">BONDS</div>
             {fund.bond.duration != null && <div className="kvr"><span>DURATION</span><span>{fund.bond.duration.toFixed(1)} yrs</span></div>}
             {fund.bond.maturity != null && <div className="kvr"><span>AVG MATURITY</span><span>{fund.bond.maturity.toFixed(1)} yrs</span></div>}
@@ -536,8 +536,8 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
         </div>
         <div>
           <div className="kvh">TOP HOLDINGS {fund && fund.holdings.length ? `· ${frac(fund.holdings.reduce((a, h) => a + h.w, 0), 1)} of assets` : ''}</div>
-          {fund && fund.holdings.length ? <table className="t"><tbody>{fund.holdings.map((h, k) => (
-            <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb">{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 160 }}>{h.name}</td><td>{frac(h.w, 2)}</td></tr>))}</tbody></table> : <div className="mut">{fund ? 'Not published' : '—'}</div>}
+          {fund && fund.holdings.length ? <div className="tsc"><table className="t"><tbody>{fund.holdings.map((h, k) => (
+            <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb">{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 160 }}>{h.name}</td><td>{frac(h.w, 2)}</td></tr>))}</tbody></table></div> : <div className="mut">{fund ? 'Not published' : '—'}</div>}
           <div className="kvh">GROWTH OF $10K SINCE INCEPTION (log)</div>
           {pts && <Canvas draw={drawG} minH={110} />}
         </div>

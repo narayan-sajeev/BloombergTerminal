@@ -515,10 +515,10 @@ function Help({ go }) {
     <>
       <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the five buttons at the top right: the current security, COMPARE, MARKETS, ETFS and PORTFOLIO. Each screen has tabs. Click any row in a table to open that security.</p>
       <h3>SCREENS</h3>
-      <table className="t"><tbody>{FUNCS.filter((f) => f[4] === 'SCREENS').map(row)}</tbody></table>
+      <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] === 'SCREENS').map(row)}</tbody></table></div>
       <h3>OPTIONAL SHORTCUTS</h3>
       <p className="dim">Bloomberg-style codes that jump straight to a tab. Security tabs: {SEC_TABS.map(([t, ...c]) => `${t} (${c.join('/')})`).join(' · ')}. Markets tabs: {MKT_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}.</p>
-      <table className="t"><tbody>{FUNCS.filter((f) => f[4] !== 'SCREENS').map(row)}</tbody></table>
+      <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] !== 'SCREENS').map(row)}</tbody></table></div>
       <h3>KEYBOARD</h3>
       <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 ETFs · F4 portfolio · F5 refresh. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>

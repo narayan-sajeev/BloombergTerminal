@@ -20,12 +20,17 @@ export function useFullHistory(sym, want) {
   return { ready, err, loading: !!want && !ready && !err };
 }
 
+/** True on phones and tablets (a finger rather than a mouse), for touch-specific hints. */
+export const TOUCH = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
 const MONO = '"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace';
 
 /**
  * DPR-aware canvas that redraws on resize and on hover (crosshair).
  * Click and drag: hv.drag = { x0, x1 } while the button is held, so charts can show the change
  * between two points. Horizontal scrolling (trackpad, or Shift + mouse wheel) calls onPan(dx, width).
+ * Touch: a tap shows the crosshair, a one-finger drag measures (and stays on screen after lifting),
+ * a two-finger sideways drag pans; vertical swipes still scroll the page.
  */
 export function Canvas({ draw, onClick, minH, onPan }) {
   const wrap = useRef(null), cv = useRef(null), hv = useRef(null), raf = useRef(0), dragged = useRef(false);
@@ -89,12 +94,54 @@ export function Canvas({ draw, onClick, minH, onPan }) {
       panRef.current(dx * k, wRef.current);
     };
     c.addEventListener('wheel', wheel, { passive: false });
-    return () => c.removeEventListener('wheel', wheel);
-  }, []);
+    // touch: listeners are added directly so two-finger moves can be claimed (preventDefault)
+    let mode = null, lastX = 0;
+    const pt = (t) => { const r = c.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top }; };
+    const midX = (ts) => (ts[0].clientX + ts[1].clientX) / 2;
+    const tStart = (e) => {
+      if (e.touches.length === 1) {
+        const p = pt(e.touches[0]);
+        mode = 'measure'; hv.current = { ...p, drag: { x0: p.x, x1: p.x } };
+      } else if (e.touches.length === 2) {
+        mode = panRef.current ? 'pan' : null; lastX = midX(e.touches);
+        if (hv.current) hv.current = { x: hv.current.x, y: hv.current.y }; // drop a half-made measurement
+      }
+      repaint();
+    };
+    const tMove = (e) => {
+      if (mode === 'measure' && e.touches.length === 1) {
+        const q = pt(e.touches[0]), d = hv.current && hv.current.drag;
+        if (d) { hv.current = { ...q, drag: { ...d, x1: q.x } }; repaint(); }
+      } else if (mode === 'pan' && e.touches.length === 2) {
+        e.preventDefault();
+        const x = midX(e.touches);
+        // the chart follows the fingers: dragging right moves back in time
+        if (panRef.current) panRef.current(lastX - x, wRef.current);
+        lastX = x;
+      }
+    };
+    const tEnd = (e) => {
+      if (e.touches.length) return;
+      const d = hv.current && hv.current.drag;
+      // a tap leaves the crosshair where the finger was; a drag leaves its measurement showing
+      if (d && Math.abs(d.x1 - d.x0) <= 3) hv.current = { x: hv.current.x, y: hv.current.y };
+      mode = null; repaint();
+    };
+    const tCancel = () => { mode = null; hv.current = null; repaint(); }; // the browser took over to scroll
+    c.addEventListener('touchstart', tStart, { passive: true });
+    c.addEventListener('touchmove', tMove, { passive: false });
+    c.addEventListener('touchend', tEnd);
+    c.addEventListener('touchcancel', tCancel);
+    return () => {
+      c.removeEventListener('wheel', wheel);
+      c.removeEventListener('touchstart', tStart); c.removeEventListener('touchmove', tMove);
+      c.removeEventListener('touchend', tEnd); c.removeEventListener('touchcancel', tCancel);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="cvhost" style={minH ? { minHeight: minH } : null}>
       <div ref={wrap} className="cvwrap">
-        <canvas ref={cv} style={{ width: sz.w + 'px', height: sz.h + 'px', cursor: 'crosshair' }} onMouseMove={move} onMouseLeave={leave} onMouseDown={down}
+        <canvas ref={cv} style={{ width: sz.w + 'px', height: sz.h + 'px', cursor: 'crosshair', touchAction: 'pan-y' }} onMouseMove={move} onMouseLeave={leave} onMouseDown={down}
           onClick={onClick && ((e) => { if (!dragged.current) onClick(e, hv.current); })} />
       </div>
     </div>
@@ -138,7 +185,8 @@ export function Pane({ n, title, ctx, right, act, onFocus, sub, cls, children })
 
 /** Header strip at the top of a view: title, context, controls on the right. */
 export function Head({ title, children, right }) {
-  return <div className="sub"><span className="amb b">{title}</span>{children}<span className="sp" />{right}</div>;
+  // the controls sit in .subr, which is layout-neutral on wide screens and one sideways-scrolling row on phones
+  return <div className="sub"><span className="amb b">{title}</span>{children}<span className="sp" />{right && <span className="subr">{right}</span>}</div>;
 }
 
 export function Seg({ opts, val, set, title }) {

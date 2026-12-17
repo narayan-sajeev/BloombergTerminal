@@ -50,7 +50,7 @@ export function FAView({ sym }) {
   return (
     <div>
       {head}
-      <table className="t fa">
+      <div className="tsc"><table className="t fa">
         <thead><tr><th className="l">{TABS.find((t) => t[0] === tab)[1]}</th>{f.years.map((y, i) => <th key={y}>{y}<div className="sm mut">{dateLabel(f.ends[i])}</div></th>)}{showTTM && <th className="amb">TTM<div className="sm mut">{dateLabel(f.ttm.asOf)}</div></th>}</tr></thead>
         <tbody>{rows.map((r) => {
           const [lbl, vals, k, key] = r;
@@ -62,7 +62,7 @@ export function FAView({ sym }) {
             </tr>
           );
         })}</tbody>
-      </table>
+      </table></div>
       <Note>{f.simulated ? 'Simulated statements, generated from the ticker profile; not reported figures.' : 'As reported in 10-K and 10-Q XBRL data. Small superscripts are year-over-year changes. TTM = last fiscal year + current year-to-date − prior year-to-date. Blank cells: the company does not report that line.'}</Note>
     </div>
   );
@@ -95,14 +95,14 @@ function Growth({ f, sym }) {
     <>
       <Canvas draw={draw} minH={180} />
       <div className="split2">
-        <table className="t">
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">COMPOUND GROWTH</th><th>LAST YEAR</th><th>3-YEAR CAGR</th><th>{n - 1}-YEAR CAGR</th></tr></thead>
           <tbody>{data.map((d) => <tr key={d.lbl}><td className="l">{d.lbl}</td><td className={cls(d.y1)}>{pc(d.y1)}</td><td className={cls(d.y3)}>{pc(d.y3)}</td><td className={cls(d.all)}>{pc(d.all)}</td></tr>)}</tbody>
-        </table>
-        <table className="t">
+        </table></div>
+        <div className="tsc"><table className="t">
           <thead><tr><th className="l">MARGINS</th>{f.years.map((y) => <th key={y}>{y}</th>)}</tr></thead>
           <tbody>{margins.map(([l, v]) => <tr key={l}><td className="l">{l}</td>{v.map((x, i) => <td key={i}>{x == null ? '—' : (x * 100).toFixed(1) + '%'}</td>)}</tr>)}</tbody>
-        </table>
+        </table></div>
       </div>
       <Note>CAGR is not meaningful when the start or end value is negative (shown as —).</Note>
     </>

@@ -86,13 +86,13 @@ export function DESView({ sym, tick, onCmd }) {
         </div>
       </div>
       <div className="kvh" style={{ margin: '4px 6px' }}>CALENDAR-YEAR TOTAL RETURNS vs {BENCH}</div>
-      <table className="t" style={{ maxWidth: 640 }}>
+      <div className="tsc"><table className="t" style={{ maxWidth: 640 }}>
         <thead><tr><th className="l">YEAR</th><th>{sym}</th><th className="l" /><th>{BENCH}</th><th>DIFFERENCE</th></tr></thead>
         <tbody>{cal.slice().reverse().map((c) => {
           const bm = benchBy[c.year], dd = bm == null ? null : c.ret - bm;
           return <tr key={c.year}><td className="l">{c.year}{c.ytd ? ' YTD' : c.partial ? ' (part)' : ''}</td><td className={cls(c.ret)}>{fpct(c.ret, 1)}</td><td className="l"><Bar v={c.ret} max={calMax} w={120} /></td><td className={cls(bm)}>{fpct(bm, 1)}</td><td className={cls(dd)}>{dd == null ? '—' : fsg(dd, 1) + 'pp'}</td></tr>;
         })}</tbody>
-      </table>
+      </table></div>
       <Note>{live
         ? `Prices: Yahoo Finance (may be delayed). Returns use dividend-adjusted closes where available. Fundamentals: SEC EDGAR 10-K/10-Q XBRL${f && f.asOf ? `, latest filing ${f.asOf}` : ''}. Sector and index weight: ${S.universe.source}${S.universe.asOf ? ` as of ${S.universe.asOf}` : ''}.`
         : 'Simulated prices and fundamentals. Descriptions are reference text.'}</Note>
