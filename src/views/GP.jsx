@@ -133,13 +133,17 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const earnDays = earnOk && earnOk.next && earnOk.next >= today ? Math.round((Date.parse(earnOk.next) - Date.parse(today)) / 864e5) : null;
   const EARN_SOON_DAYS = 21;
   const hasVol = !!(D && D.bars.some((b) => b.v > 0)); // indices and currencies have no volume, so no toggle
+  // only offer EVENTS when the security has any (dividends, splits or earnings); yields, indices,
+  // currencies and most futures have none, and intraday charts don't show them
+  const evAll = full ? fullEvents(sym) : S.events[sym];
+  const hasEvents = !intra && !!((evAll && ((evAll.div || []).length || (evAll.split || []).length)) || (earnOk && (earnOk.events || []).length));
   return (
     <div className="fill">
       <Head title={tf} right={<>
         <Seg opts={tfOpts} val={tf} set={onTf} />
         <span className="vsep" />
         <Seg opts={[['AUTO', 'AUTO'], ['CANDLE', 'CNDL'], ['LINE', 'LINE']]} val={opt.style} set={(v) => tog('style', v)} title="Chart style" />
-        <button className={'btn' + (opt.ev !== false && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('ev', opt.ev === false)} title="Earnings (E), dividend (D) and split (S) markers along the bottom of the chart; hover one for details">EVENTS</button>
+        {hasEvents && <button className={'btn' + (opt.ev !== false ? ' on' : '')} onClick={() => tog('ev', opt.ev === false)} title="Earnings (E), dividend (D) and split (S) markers along the bottom of the chart; hover one for details">EVENTS</button>}
         {hasVol && <button className={'btn' + (opt.vol !== false ? ' on' : '')} onClick={() => tog('vol', opt.vol === false)} title="Volume bars below the price">VOL</button>}
       </>}>
         <span className={cls(pr)} title="Return over the chart's period">{fpct(pr)}</span>
