@@ -2,7 +2,7 @@
 // to the simulated engine ("SIM"). Views read through these functions and never care which.
 import { std, mean, pearson } from './analytics.js';
 import { sessionInfo } from './format.js';
-import { REF, FALLBACK_TOP, MODEL, BENCH, TFS, ETF_INFO, MONITORS } from './universe.js';
+import { REF, FALLBACK_TOP, BENCH, TFS, ETF_INFO, MONITORS } from './universe.js';
 import { simDaily, simIntraday, simFin, simCurve, rng, gauss } from './sim.js';
 
 export const API_BASE = typeof location !== 'undefined' && location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8765';
@@ -29,13 +29,32 @@ export async function api(path, ms = 30000) {
   }
 }
 
+/**
+ * api() with a short-lived in-memory cache shared by the views and the background prefetcher
+ * (lib/prefetch.js): whichever asks first does the request, and a view opened later gets the answer
+ * at once instead of waiting. Requests in flight are shared too. Failures aren't cached.
+ */
+const API_CACHE = new Map();
+export function cachedApi(path, ttl = 300000, ms = 60000) {
+  const c = API_CACHE.get(path), now = Date.now();
+  if (c && (c.p || now - c.t < ttl)) return c.p || Promise.resolve(c.v);
+  const p = api(path, ms).then((v) => { API_CACHE.set(path, { v, t: Date.now() }); return v; }, (e) => { API_CACHE.delete(path); throw e; });
+  API_CACHE.set(path, { p });
+  return p;
+}
+/** The cached answer for a path if there is a fresh one (no request). */
+export function peekApi(path, ttl = 300000) {
+  const c = API_CACHE.get(path);
+  return c && !c.p && Date.now() - c.t < ttl ? c.v : undefined;
+}
+
 // ---------------------------------------------------------------- universe
 export function setUniverse(u) {
   S.universe = u;
   S.uniMap = new Map(u.holdings.map((h, i) => [h.sym, { ...h, rank: i + 1 }]));
 }
 export const uniEntry = (sym) => S.uniMap.get(sym);
-export const topHoldings = (n = MODEL.n) => (S.universe ? S.universe.holdings.slice(0, n) : []);
+export const topHoldings = (n = 10) => (S.universe ? S.universe.holdings.slice(0, n) : []);
 
 /** Same-sector S&P 500 companies by index weight (the symbol itself first). */
 export function peersOf(sym, n = 6) {
@@ -317,15 +336,3 @@ export function dividendTTM(sym) {
   return { amt, yld: last.c ? amt / last.c : null };
 }
 
-// ---------------------------------------------------------------- portfolio
-/** $100,000 in the ten largest S&P 500 companies, weighted by index weight, bought one year ago. */
-export function modelPortfolio() {
-  const top = topHoldings(MODEL.n), W = top.reduce((a, h) => a + h.weight, 0);
-  let date = null;
-  const positions = top.map((h) => {
-    const b = getBars(h.sym), i = Math.max(0, b.length - 1 - MODEL.lookback), px = b[i].c;
-    date = date || b[i].t;
-    return { sym: h.sym, sh: +((MODEL.notional * h.weight) / W / px).toFixed(4), cost: px };
-  });
-  return { positions, realized: 0, model: { date, notional: MODEL.notional, source: S.universe.source, asOf: S.universe.asOf } };
-}

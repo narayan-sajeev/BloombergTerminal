@@ -30,50 +30,10 @@ test('Black-Scholes rejects invalid inputs', () => {
   assert.equal(A.bsm(100, 100, 1, 0.05, 0, 0, true), null);
 });
 
-test('indicators: SMA, RSI bounds, Bollinger width', () => {
-  assert.deepEqual(A.sma([1, 2, 3, 4], 2), [null, 1.5, 2.5, 3.5]);
-  const r = A.rsi(bars().map((b) => b.c), 14).filter((x) => x != null);
-  assert.ok(r.every((x) => x >= 0 && x <= 100));
-  const flat = A.bollinger(new Array(30).fill(10), 20, 2);
-  assert.equal(flat.up[29], 10); assert.equal(flat.lo[29], 10);
-});
-
-test('backtest has no look-ahead: a future-only shock does not change earlier equity', () => {
-  const b = bars(500), shocked = b.map((x, i) => (i === 499 ? { ...x, c: x.c * 1.5 } : x));
-  const r1 = A.backtest(b, 'SMA', { fast: 10, slow: 50 }, 0), r2 = A.backtest(shocked, 'SMA', { fast: 10, slow: 50 }, 0);
-  assert.deepEqual(r1.cumS.slice(0, -1), r2.cumS.slice(0, -1));
-});
-
-test('buy-and-hold total return equals price change over the test window', () => {
-  const b = bars(400), r = A.backtest(b, 'MACD', A.defaultParams('MACD'), 0);
-  const start = b.findIndex((x) => x.t === r.from);
-  close(r.B.tot, (b[399].c / b[start].c - 1) * 100, 1e-6);
-});
-
-test('trading costs reduce strategy returns', () => {
-  const b = bars(800), p = { fast: 5, slow: 20 };
-  assert.ok(A.backtest(b, 'SMA', p, 0.001).S.tot < A.backtest(b, 'SMA', p, 0).S.tot);
-});
-
-test('parameter validation', () => {
-  assert.throws(() => A.validateParams('SMA', { fast: 200, slow: 50 }));
-  assert.throws(() => A.validateParams('RSI', { n: 14, lo: 70, hi: 30 }));
-  assert.doesNotThrow(() => A.validateParams('MACD', A.defaultParams('MACD')));
-});
-
 test('max pain and ATM IV', () => {
   const rows = [90, 100, 110].map((K) => ({ K, c: { oi: K === 110 ? 1000 : 10, iv: 20 }, p: { oi: K === 90 ? 1000 : 10, iv: 30 } }));
   assert.equal(A.maxPain(rows), 100);
   close(A.atmIV(rows, 105), 25, 1e-9);
-});
-
-test('portfolio risk: contributions sum to 1, benchmark beta to itself is 1', () => {
-  const b1 = A.simpleReturns(bars(300, 3).map((x) => x.c)), b2 = A.simpleReturns(bars(300, 7).map((x) => x.c));
-  const dates = bars(300).map((x) => x.t);
-  const r = A.portfolioRisk({ syms: ['A', 'B'], values: [600, 400], R: [b1, b2], bench: b1, dates });
-  close(r.holdings.reduce((a, h) => a + h.contrib, 0), 1, 1e-9);
-  close(r.holdings[0].beta, 1, 1e-9);
-  assert.ok(r.var95 > 0 && r.cvar95 >= r.var95);
 });
 
 test('calendar returns chain correctly', () => {
@@ -87,7 +47,8 @@ test('command parser', () => {
   assert.deepEqual(parse('gp msft 2y').syms, ['MSFT']); assert.equal(parse('gp msft 2y').tf, '2Y');
   assert.equal(parse('AAPL DES').fn, 'DES'); assert.deepEqual(parse('AAPL US EQUITY DES').syms, ['AAPL']);
   assert.equal(parse('nvda').fn, 'TICKER'); assert.equal(parse('1y').fn, null);
-  const bt = parse('BT SPY SMA 20 100'); assert.equal(bt.strat, 'SMA'); assert.deepEqual(bt.nums, [20, 100]); assert.deepEqual(bt.syms, ['SPY']);
+  assert.equal(parse('movers').fn, 'MOVERS'); assert.equal(parse('yield curve').fn, 'YCRV'); assert.deepEqual(parse('aapl chart').syms, ['AAPL']);
+  assert.equal(parse('aapl chart').fn, 'GP'); assert.equal(parse('BT SPY').fn, null);
   assert.deepEqual(parse('gp spx dxy').syms, ['^GSPC', 'DX-Y.NYB']);
   assert.equal(parse('ANR AAPL').fn, 'ANR'); assert.equal(parse('EE US').fn, 'TICKER'); assert.deepEqual(parse('EE US').syms, ['EE']);
   assert.equal(parse('ycrv').fn, 'YCRV'); assert.equal(parse('ALRT AAPL').fn, null);

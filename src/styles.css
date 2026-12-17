@@ -7,12 +7,13 @@ body{font-family:"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",m
 #boot{padding:24px;color:var(--am);letter-spacing:.5px}
 button{font-family:inherit}
 a{color:var(--am)}
-.app{display:grid;grid-template-rows:32px minmax(0,1fr) 22px;height:100vh}
+.app{display:grid;grid-template-rows:36px minmax(0,1fr) 22px;height:100vh}
 
 /* top bar: command line, screen keys, clocks */
-.top{display:flex;align-items:center;gap:8px;padding:0 6px;border-bottom:1px solid #333;background:#0a0a0a;min-width:0}
-.badge{background:var(--am);color:#000;font-weight:700;padding:2px 7px;letter-spacing:2px;flex:none}
-.cmdwrap{position:relative;flex:0 1 600px;min-width:180px;display:flex;align-items:center;border:1px solid #444;background:#050505;height:22px}
+/* top bar: ◀ ▶ · TERMINAL · command line · screen buttons · market clocks, evenly spaced at one height */
+.top{display:flex;align-items:center;gap:12px;padding:0 8px;border-bottom:1px solid #333;background:#0a0a0a;min-width:0}
+.badge{background:var(--am);color:#000;font-weight:700;padding:0 8px;height:24px;line-height:24px;letter-spacing:2px;flex:none}
+.cmdwrap{position:relative;flex:1 1 420px;max-width:620px;min-width:160px;display:flex;align-items:center;border:1px solid #444;background:#050505;height:24px}
 .cmdwrap.f{border-color:var(--am)}
 .prompt{color:var(--am);padding:0 6px;white-space:nowrap;flex:none}
 .cmd{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--yl);font:inherit;text-transform:uppercase;height:100%;caret-color:var(--am)}
@@ -23,9 +24,9 @@ a{color:var(--am)}
 .hint b{color:var(--yl);font-weight:400;min-width:170px}
 .hint span{color:#bbb;overflow:hidden;text-overflow:ellipsis}
 .hint:hover{background:#10325A}.hint:hover b{color:var(--yl)}.hint:hover span{color:#fff}
-.clocks{margin-left:auto;display:flex;gap:14px;white-space:nowrap;flex:none}
+.clocks{margin-left:auto;display:flex;align-items:center;gap:14px;white-space:nowrap;flex:none}
 .clk b{color:var(--am);font-weight:400;margin-right:5px}
-.mkt{padding:0 5px;border:1px solid currentColor;font-size:11px}
+.mkt{padding:0 6px;height:20px;line-height:18px;border:1px solid currentColor;font-size:11px}
 
 /* grid and panes */
 .grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr);grid-template-rows:minmax(0,1.35fr) minmax(0,1fr);gap:2px;padding:2px;min-height:0;background:#111}
@@ -58,7 +59,7 @@ canvas{display:block;cursor:crosshair}
 .btn:hover{border-color:var(--am);color:#fff}
 .btn.on{background:var(--am);color:#000;border-color:var(--am);font-weight:700}
 .btn:disabled{opacity:.35;cursor:default}
-/* action buttons (export, compare, add to portfolio) are outlined so they don't compete with the
+/* action buttons (export, compare, watch) are outlined so they don't compete with the
    data; red is kept for down moves only. The selected option of a toggle is solid amber. */
 .ph .btn,.sech .btn{background:#000;border-color:#555;color:#e6e6e6}
 .ph .btn:hover,.sech .btn:hover{border-color:var(--am);color:var(--am)}
@@ -110,6 +111,8 @@ table.t{border-collapse:collapse;width:100%}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;min-height:180px}
 .row2>.scroll{border-right:1px solid #222}
 .split2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+/* Markets > MOVERS: four lists in a 2 × 2 grid (one column on narrow screens) */
+.movg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px;padding:0 6px 4px;align-items:start}
 
 /* key-value panels: amber section titles over a thin rule, amber labels, white values */
 .desh{display:flex;gap:10px;align-items:baseline;padding:6px;border-bottom:1px solid #222;flex-wrap:wrap}
@@ -121,11 +124,6 @@ table.t{border-collapse:collapse;width:100%}
 .rng{position:relative;height:6px;background:#222;margin:8px 0 2px}
 .rng i{position:absolute;top:-3px;width:2px;height:12px;background:var(--yl)}
 
-/* backtest */
-.bt{display:flex;flex:1;min-height:0}
-.btl{flex:0 0 auto;overflow:auto;border-right:1px solid #222;max-width:46%}
-.btr{flex:1;display:flex;flex-direction:column;min-width:0;overflow:auto}
-.sweep .t.hm td{font-size:11px;line-height:12px}
 
 /* options */
 .om td.k{color:var(--yl);font-weight:700;text-align:center;background:#0d0d0d;border-left:1px solid #333;border-right:1px solid #333}
@@ -163,7 +161,12 @@ table.t{border-collapse:collapse;width:100%}
 .disc{color:var(--mu);border-top:1px solid #333;padding-top:6px;font-size:11px}
 
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:#000}::-webkit-scrollbar-thumb{background:#333}::-webkit-scrollbar-thumb:hover{background:var(--am)}
-@media (max-width:1100px){.row2,.split2{grid-template-columns:minmax(0,1fr)}}
+/* Macro > Economy: the indicator list takes the width its columns need (up to 62%), the chart the rest */
+.eco-row{grid-template-columns:fit-content(62%) minmax(0,1fr)}
+@media (max-width:1100px){.row2,.split2,.movg,.eco-row{grid-template-columns:minmax(0,1fr)}}
+/* narrower desktop windows: drop the London and Tokyo clocks so the command line keeps its room */
+@media (max-width:1360px){.clocks .clk:nth-of-type(n+3){display:none}}
+
 @media (max-width:980px){
   body{overflow:auto}
   .app{height:auto;min-height:100vh;grid-template-rows:auto auto 22px}
@@ -196,15 +199,17 @@ table.t{border-collapse:collapse;width:100%}
 .grid{grid-template-columns:minmax(260px,.55fr) minmax(0,2fr);grid-template-rows:minmax(0,1.45fr) minmax(0,1fr)}
 .p-watch{grid-column:1;grid-row:1}.p-news{grid-column:1;grid-row:2}.p-work{grid-column:2;grid-row:1/3}
 /* the five screen buttons look like the terminal keyboard's yellow market keys */
-.scrbar{display:flex;gap:2px;flex:none}
-.scr{background:#111;color:var(--yl);border:1px solid #6b5a00;font:inherit;font-size:11px;padding:0 9px;height:20px;cursor:pointer;letter-spacing:.5px;font-weight:700}
-.navbtns{display:flex;gap:2px;flex:none}.scr.nav{width:24px;padding:0;color:#ccc;border-color:#444;font-weight:400}
+.scrbar{display:flex;gap:6px;flex:none}
+/* the five screen buttons share one width; the first shows the current ticker */
+.scr{background:#111;color:var(--yl);border:1px solid #6b5a00;font:inherit;font-size:11px;padding:0 6px;width:92px;height:24px;cursor:pointer;letter-spacing:.5px;font-weight:700;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.navbtns{display:flex;gap:4px;flex:none}.scr.nav{width:26px;padding:0;color:#ccc;border-color:#444;font-weight:400}
 /* the ticker button has a fixed width so nothing in the top bar moves when the security changes */
-.scr.sec{width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scr:disabled{color:#444;border-color:#222;cursor:default}
+.scr:disabled{color:#444;border-color:#222;cursor:default}
 .scr:hover:not(:disabled){border-color:var(--yl);color:#fff}.scr.on{background:var(--yl);border-color:var(--yl);color:#000}
 /* tabs are numbered like the terminal's menus: type the number and press Enter to open one */
-.tabs{display:flex;gap:0;border-bottom:1px solid #333;background:#0a0a0a;flex:none;padding:0 4px;align-items:flex-end;flex-wrap:wrap;counter-reset:tab}
-.tab{background:none;border:0;border-top:2px solid transparent;color:#e6e6e6;font:inherit;font-size:11px;padding:2px 10px;cursor:pointer;letter-spacing:.5px}
+.tabs{display:flex;gap:0;border-bottom:1px solid #333;background:#0a0a0a;flex:none;padding:0 4px;align-items:flex-end;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;counter-reset:tab}
+.tabs::-webkit-scrollbar{display:none}
+.tab{background:none;border:0;border-top:2px solid transparent;color:#e6e6e6;font:inherit;font-size:11px;padding:2px 8px;cursor:pointer;letter-spacing:.5px;white-space:nowrap;flex:none}
 .tab::before{counter-increment:tab;content:counter(tab) ") ";color:var(--am)}
 .tab:hover{color:#fff;background:#161616}.tab.on{color:#fff;background:#262626;border-top-color:var(--am);font-weight:700}
 .tab.on::before{color:var(--yl)}
@@ -213,7 +218,16 @@ table.t{border-collapse:collapse;width:100%}
 .sech .amb.big{color:var(--yl)}
 .clocks .clk{font-size:11px}
 @media (max-width:980px){.grid{grid-template-columns:minmax(0,1fr);grid-template-rows:360px 640px 300px}.p-watch{grid-row:1}.p-work{grid-column:1;grid-row:2}.p-news{grid-row:3}.scrbar{order:3}}
-@media (min-width:981px){.grid{grid-template-columns:minmax(385px,.7fr) minmax(0,2fr)}}
+@media (min-width:981px){
+  /* the watchlist gets the height it needs (no scrolling when the window allows), news the rest */
+  .grid{grid-template-columns:minmax(410px,.75fr) minmax(0,2fr);grid-template-rows:minmax(0,max-content) minmax(170px,1fr)}
+  .p-work{contain:size} /* the workspace spans both rows; keep its content from sizing them */
+}
+/* the watchlist never scrolls sideways: the symbol/name column takes the leftover width and the
+   name is cut short (…) if a vertical scrollbar or a narrow window leaves too little room */
+.p-watch .pb{overflow-x:hidden}
+.p-watch .t{width:100%}
+.p-watch .t td.l:first-child{max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* analyst ratings: consensus table, price targets, chart; the table gets enough width for its seven columns */
 .anrg{display:grid;grid-template-columns:minmax(440px,1.1fr) minmax(250px,.75fr) minmax(340px,1.6fr);gap:2px 18px;padding:6px;align-items:start}
 .anrg>*{min-width:0}
@@ -259,9 +273,6 @@ select.inp{height:20px;color:var(--yl)}
   .anrg>*{grid-column:1/-1;grid-row:auto}
   .anr-chart{min-height:240px}
   .modal{width:100vw;height:100dvh;max-height:100dvh;border:0}
-  .bt{flex-direction:column;flex:none}
-  .btl{max-width:none;overflow:visible;border-right:0;border-bottom:1px solid #222}
-  .btr{flex:none;height:320px}
   .mtabs{display:flex;border-top:1px solid #333;background:#0a0a0a;padding-bottom:env(safe-area-inset-bottom,0px)}
   .mtab{flex:1 1 0;min-width:0;height:48px;padding:0 2px;background:none;border:0;border-top:2px solid transparent;color:#aaa;font:inherit;font-size:11px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
   .mtab.on{color:var(--yl);border-top-color:var(--yl);font-weight:700}
@@ -281,3 +292,6 @@ select.inp{height:20px;color:var(--yl)}
   .p-work .ph .btn{display:none}
   .bottom>.mut{display:none}
 }
+/* news pop-up: the story's opening paragraphs */
+.excerpt p{line-height:1.55;margin:0 0 10px;color:#e6e6e6}
+.excerpt p:last-child{color:#bbb}

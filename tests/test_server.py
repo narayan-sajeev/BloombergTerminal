@@ -512,6 +512,42 @@ class EarningsAndScreener(unittest.TestCase):
         self.assertEqual([e["date"] for e in ev], ["2026-07-30", "2026-10-30"])  # filed after 5:30 pm -> acceptance date kept
         self.assertEqual(ev[1]["time"], "AMC")
 
+    def test_earnings_dates_read_older_filing_pages(self):
+        cols = lambda d, acc: {"form": ["8-K", "424B2"], "filingDate": [d, d], "items": ["2.02,9.01", ""], "acceptanceDateTime": [acc, acc]}
+        sub = {"filings": {"recent": cols("2026-10-15", "2026-10-15T07:30:00.000Z"),
+                           "files": [{"name": "CIK0000000001-submissions-002.json", "filingTo": "2024-12-31"},
+                                     {"name": "CIK0000000001-submissions-001.json", "filingTo": "2026-01-31"}]}}
+        pages = {"CIK0000000001-submissions-001.json": cols("2025-10-14", "2025-10-14T07:30:00.000Z"),
+                 "CIK0000000001-submissions-002.json": cols("2024-10-15", "")}
+        seen, orig = [], (ts.get_json, ts.CACHE)
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        ts.get_json = lambda url, *a, **k: seen.append(url.rsplit("/", 1)[1]) or pages[url.rsplit("/", 1)[1]]
+        try:
+            ev = ts.earnings_dates(sub)
+        finally:
+            ts.get_json, ts.CACHE = orig
+        self.assertEqual([e["date"] for e in ev], ["2024-10-15", "2025-10-14", "2026-10-15"])
+        self.assertEqual(seen, ["CIK0000000001-submissions-001.json", "CIK0000000001-submissions-002.json"])  # newest page first
+        self.assertEqual(ev[1]["time"], "BMO")
+
+    def test_article_excerpt_takes_opening_paragraphs_only(self):
+        body = " ".join(["word"] * 50)
+        page = ("<html><nav><p>Sign in to read more of our coverage today, it is free and easy</p></nav>"
+                "<p>Outside the article: this related-links paragraph should be ignored entirely by the reader.</p>"
+                "<article><p>Short.</p>"
+                f"<p>Shares rose sharply on Thursday after the company reported results. {body}</p>"
+                f"<p>Second paragraph with more detail about guidance and margins. {body}</p>"
+                f"<p>Third paragraph that should be cut short because the excerpt is full. {body}</p>"
+                "<p>Subscribe to our newsletter for more stories like this one every single day.</p></article></html>")
+        ex = ts.article_excerpt(page)
+        self.assertTrue(ex[0].startswith("Shares rose sharply"))
+        self.assertLessEqual(sum(len(p.split()) for p in ex), int(ts.EXCERPT_WORDS * 1.4) + 2)
+        self.assertFalse(any("Subscribe" in p or "related-links" in p for p in ex))
+
+    def test_article_only_for_feed_links(self):
+        with self.assertRaises(ValueError):
+            ts.article("http://169.254.169.254/latest/meta-data/")
+
     def test_eps_matched_to_first_release_after_quarter_end(self):
         ev = [{"date": "2026-07-30"}, {"date": "2026-10-30"}]
         ts.attach_eps(ev, [{"date": "2026-09-30", "actual": 1.2, "est": 1.1, "surprise": 0.09}, {"date": "2025-03-31", "actual": 1, "est": 1}])

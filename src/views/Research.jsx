@@ -1,6 +1,6 @@
 // ECO (macro), CF (SEC filings), INS (insider trades), DVD (dividends).
 import React, { useState, useMemo, useCallback } from 'react';
-import { api, isLive, S, getBars, quote, dps, getMeta } from '../lib/data.js';
+import { api, cachedApi, isLive, S, getBars, quote, dps, getMeta } from '../lib/data.js';
 import { cagr } from '../lib/analytics.js';
 import { fx, fsg, fpct, fbig, cls, dateLabel, frac } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
@@ -27,7 +27,7 @@ function transform(def, dates, values) {
 
 export function ECOView({ tick }) {
   const live = isLive(), [sel0, setSel] = useState(null), [attempt, setAttempt] = useState(0);
-  const st = useAsync(() => (live ? api('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 120000) : null), [live, attempt]);
+  const st = useAsync(() => (live ? cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 3600e3, 120000) : null), [live, attempt]);
   const series = useMemo(() => {
     if (!st.data) return null;
     return Object.fromEntries(ECO.map((def) => { const s = st.data.series[def.id]; return [def.id, s ? transform(def, s.dates, s.values) : null]; }));
@@ -51,7 +51,7 @@ export function ECOView({ tick }) {
   return (
     <div className="fill">
       <Head title="U.S. ECONOMY"><span className="mut">latest release of each series · click a row to chart it</span></Head>
-      <div className="row2" style={{ flex: 1, minHeight: 0 }}>
+      <div className="row2 eco-row" style={{ flex: 1, minHeight: 0 }}>
         <div className="scroll">
           <div className="tsc"><table className="t">
             <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th><th className="l">TREND</th></tr></thead>
@@ -85,7 +85,7 @@ const inGroup = (g, f) => g === 'ALL' || (g === 'ANNUAL' && /^(10-K|20-F|40-F)/.
 
 export function CFView({ sym }) {
   const live = isLive(), [g, setG] = useState('ALL');
-  const st = useAsync(() => (live && getMeta(sym).type === 'EQUITY' ? api('/api/filings?sym=' + encodeURIComponent(sym), 40000) : null), [sym, live]);
+  const st = useAsync(() => (live && getMeta(sym).type === 'EQUITY' ? cachedApi('/api/filings?sym=' + encodeURIComponent(sym), 3600e3, 40000) : null), [sym, live]);
   if (!live) return NEEDS_SERVER('CF');
   if (getMeta(sym).type !== 'EQUITY') return <Empty msg={`CF lists SEC filings for companies. ${sym} is ${getMeta(sym).type === 'INDEX' ? 'an' : 'a'} ${getMeta(sym).type}.`} />;
   if (st.loading) return <Loading what={`${sym} FILINGS FROM SEC EDGAR`} />;
@@ -110,7 +110,7 @@ export function CFView({ sym }) {
 // ---------------------------------------------------------------- INS
 export function INSView({ sym }) {
   const live = isLive(), [only, setOnly] = useState('ALL');
-  const st = useAsync(() => (live && getMeta(sym).type === 'EQUITY' ? api('/api/insiders?sym=' + encodeURIComponent(sym), 90000) : null), [sym, live]);
+  const st = useAsync(() => (live && getMeta(sym).type === 'EQUITY' ? cachedApi('/api/insiders?sym=' + encodeURIComponent(sym), 3600e3, 90000) : null), [sym, live]);
   if (!live) return NEEDS_SERVER('INS');
   if (getMeta(sym).type !== 'EQUITY') return <Empty msg={`INS covers company insiders. ${sym} is not a company.`} />;
   if (st.loading) return <Loading what={`${sym} FORM 4 FILINGS FROM SEC EDGAR (FIRST LOAD TAKES A FEW SECONDS)`} />;
@@ -146,10 +146,12 @@ export function INSView({ sym }) {
 }
 
 // ---------------------------------------------------------------- DVD
-export function DVDView({ sym }) {
+/** Dividends and splits. `embedded` (the section at the bottom of OVERVIEW) shows nothing at all for a
+ *  security that hasn't paid dividends, and leaves the screen's CSV export to the overview. */
+export function DVDView({ sym, embedded = false }) {
   const ev = S.events[sym];
-  if (!isLive()) return NEEDS_SERVER('DVD');
-  if (!ev) return <Empty msg={`No dividend data for ${sym}.`} />;
+  if (!isLive()) return embedded ? null : NEEDS_SERVER('DVD');
+  if (!ev || (embedded && !(ev.div && ev.div.length))) return embedded ? null : <Empty msg={`No dividend data for ${sym}.`} />;
   const divs = ev.div || [], splits = ev.split || [], last = quote(sym);
   const byYear = {};
   divs.forEach((d) => { const y = d.t.slice(0, 4); byYear[y] = byYear[y] || { n: 0, amt: 0 }; byYear[y].n++; byYear[y].amt += d.amt; });
@@ -159,11 +161,12 @@ export function DVDView({ sym }) {
   const freq = full.length ? Math.round(byYear[full[full.length - 1]].n) : null;
   const g5 = full.length >= 6 ? cagr(byYear[full[full.length - 6]].amt, byYear[full[full.length - 1]].amt, 5) : null;
   const streak = (() => { let s = 0; for (let i = full.length - 1; i > 0; i--) { if (byYear[full[i]].amt > byYear[full[i - 1]].amt * 1.001) s++; else break; } return s; })();
-  EXP.view = () => ({ name: 'DVD_' + sym, header: ['ex_date', 'amount'], rows: divs.map((d) => [d.t, d.amt]) });
+  if (!embedded) EXP.view = () => ({ name: 'DVD_' + sym, header: ['ex_date', 'amount'], rows: divs.map((d) => [d.t, d.amt]) });
   const stat = (l, v, c, tip) => <div className="stat" title={tip}><span>{l}</span><b className={c || 'w'}>{v}</b></div>;
   return (
     <div>
-      <Head title={sym}><span className="dim">{getMeta(sym).name}</span><span className="mut">dividends and splits, last 10 years · Yahoo Finance</span></Head>
+      {embedded ? <div className="kvh" style={{ margin: '8px 6px 4px' }}>DIVIDENDS <span className="mut" style={{ fontWeight: 400 }}>· last 10 years</span></div>
+        : <Head title={sym}><span className="dim">{getMeta(sym).name}</span><span className="mut">dividends and splits, last 10 years · Yahoo Finance</span></Head>}
       {!divs.length ? <Empty msg={`${sym} paid no dividends in the last 10 years.`} /> : (
         <>
           <div className="stats">

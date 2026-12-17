@@ -1,43 +1,41 @@
-// App shell: five screens (Security, Compare, Markets, ETFs, Portfolio), each with tabs.
+// App shell: five screens (Security, Markets, Macro, ETFs, Compare), each with tabs.
 // Typing a ticker opens it; the short Bloomberg-style codes are optional shortcuts to tabs.
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  S, isLive, api, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, simTick, loadUniverse, loadCurve,
-  topHoldings, peersOf, modelPortfolio,
+  S, isLive, api, cachedApi, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, simTick, loadUniverse, loadCurve,
+  topHoldings, peersOf,
 } from './lib/data.js';
-import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, PORT_TABS, SEC_CODE, MKT_CODE, PORT_CODE, secTabsFor, isSym } from './lib/commands.js';
-import { STRATS, defaultParams, validateParams } from './lib/analytics.js';
+import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, MACRO_TABS, SEC_CODE, MKT_CODE, MACRO_CODE, NAV_HINTS, secTabsFor, isSym } from './lib/commands.js';
 import { fx, fpct, fsg, cls, sessionInfo, timeLabel, downloadCSV } from './lib/format.js';
-import { SECTOR_ETFS, BENCH, MODEL, WATCH, ETF_INFO, MONITORS, WATCH_ETFS } from './lib/universe.js';
-import { ensureQX, ensureProfiles, largestETFs, loadETFAssets, useCachedETFAssets, themeOf, themesBySize } from './lib/funds.js';
+import { SECTOR_ETFS, BENCH, WATCH, ETF_INFO, MONITORS } from './lib/universe.js';
+import { ensureQX, ensureProfiles, loadETFAssets, useCachedETFAssets, themeOf, themesBySize } from './lib/funds.js';
 import { EXP } from './lib/exporter.js';
 import { Pane, ViewBoundary, Seg, useAsync, Loading } from './ui.jsx';
 import { Watchlist, NewsPane, watchGroups } from './views/panes.jsx';
-import { BacktestPane } from './views/Backtest.jsx';
 import { GPView } from './views/GP.jsx';
 import { DESView } from './views/DES.jsx';
 import { FAView } from './views/FA.jsx';
 import { OMONView } from './views/Options.jsx';
 import { SECTView, YCRVView } from './views/Market.jsx';
-import { PORTView, RISKView } from './views/Portfolio.jsx';
 import { ECOView, CFView, INSView, DVDView } from './views/Research.jsx';
 import { SCRView } from './views/Screener.jsx';
 import { ETFView, COMPView, FundDES, etfTabFromWords } from './views/Funds.jsx';
-import { ANRView, EEView, HDSView, EVTSView } from './views/Analyst.jsx';
+import { ANRView, EEView, HDSView } from './views/Analyst.jsx';
 import { MONView } from './views/Cross.jsx';
+import { MOVView, EARNView, useSP500 } from './views/Movers.jsx';
+import { prefetchScreens, prefetchSecurity } from './lib/prefetch.js';
 
-// v3: the saved portfolio is only ever one you changed yourself. Older saves (v1/v2) could hold a
-// model portfolio from an earlier date, so they're discarded once and the current default is used.
-const KEYS = { port: 'mt.portfolio.v3', hist: 'mt.history', prefs: 'mt.prefs' };
-const OLD_PORT_KEYS = ['mt.portfolio.v2', 'mt.portfolio', 'nokey-terminal.portfolio'];
-/** A portfolio you edited, if any. The default (model) portfolio is never stored: it's rebuilt each
- *  visit from the current ten largest S&P 500 companies. */
-const savedCustom = () => { const p = lsGet(KEYS.port, null); return p && !p.model && Array.isArray(p.positions) ? p : null; };
+const KEYS = { hist: 'mt.history', prefs: 'mt.prefs', watch: 'mt.watch' };
+// storage left by the portfolio feature in earlier versions; cleared once at startup
+const OLD_KEYS = ['mt.portfolio.v3', 'mt.portfolio.v2', 'mt.portfolio', 'nokey-terminal.portfolio'];
+/** Your own watchlist tickers, saved in this browser. */
+const savedWatch = () => { const w = lsGet(KEYS.watch, []); return Array.isArray(w) ? w.filter((s) => typeof s === 'string' && isSym(s)).slice(0, 60) : []; };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage disabled */ } };
-const HINTS = FUNCS.filter((f) => f[0] !== 'TICKER').map((f) => [f[3], f[2]]);
-const MKT_SYMS = { INDICES: 'WEI', CURRENCIES: 'WCRS', COMMODITIES: 'CMDTY', CRYPTO: 'CRYPTO' };
+// suggestions while typing: plain words for screens and tabs first, then the commands
+const HINTS = [...NAV_HINTS, ...FUNCS.filter((f) => f[0] !== 'TICKER').map((f) => [f[3], f[2]])];
+const MKT_SYMS = { INDICES: 'WEI', OVERVIEW: 'MOVW', CURRENCIES: 'WCRS', COMMODITIES: 'CMDTY', CRYPTO: 'CRYPTO' };
 
 function Clocks() {
   const [now, setNow] = useState(new Date());
@@ -58,19 +56,21 @@ const Tabs = ({ tabs, val, set, right }) => (
 );
 
 // ---------------------------------------------------------------- SECURITY
-function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, bt, setBt, btMode, setBtMode, onPick, onCmd }) {
+function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, onPick, onCmd, watching }) {
   const m = getMeta(sym), q = quote(sym), dp = dps(sym), tabs = secTabsFor(m.type), t = tabs.includes(tab) ? tab : 'OVERVIEW';
   let body;
   switch (t) {
     case 'CHART': body = <GPView syms={[sym]} tf={tf} onTf={setTf} tick={tick} opt={gpOpt} setOpt={setGpOpt} />; break;
     case 'FINANCIALS': body = <FAView key={sym} sym={sym} />; break;
     case 'ANALYSTS': body = <div><ANRView key={sym} sym={sym} tick={tick} /><EEView key={sym + 'e'} sym={sym} tick={tick} /></div>; break;
-    case 'OWNERSHIP': body = <div><HDSView key={sym} sym={sym} tick={tick} /><INSView key={sym + 'i'} sym={sym} /></div>; break;
-    case 'DIVIDENDS': body = <DVDView key={sym} sym={sym} />; break;
-    case 'FILINGS': body = <CFView key={sym} sym={sym} />; break;
+    case 'OWNERSHIP & FILINGS': body = <div><HDSView key={sym} sym={sym} tick={tick} /><INSView key={sym + 'i'} sym={sym} /><CFView key={sym + 'f'} sym={sym} /></div>; break;
     case 'OPTIONS': body = <OMONView key={sym} sym={sym} tick={tick} />; break;
-    case 'BACKTEST': body = <BacktestPane bt={{ ...bt, sym }} setBt={setBt} mode={btMode} setMode={setBtMode} tick={tick} />; break;
-    default: body = m.type === 'ETF' ? <FundDES key={sym} sym={sym} tick={tick} onPick={onPick} onCmd={onCmd} /> : <DESView key={sym} sym={sym} tick={tick} onCmd={onCmd} />;
+    default: body = (
+      <div>
+        {m.type === 'ETF' ? <FundDES key={sym} sym={sym} tick={tick} onPick={onPick} onCmd={onCmd} /> : <DESView key={sym} sym={sym} tick={tick} onCmd={onCmd} />}
+        {(m.type === 'EQUITY' || m.type === 'ETF') && <DVDView key={sym + 'd'} sym={sym} embedded />}
+      </div>
+    );
   }
   const compareWith = ETF_INFO[sym] ? `COMP ${sym}` : `COMP ${sym} ${BENCH}`;
   return (
@@ -81,7 +81,7 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, bt
         <span className="mut">{m.type}{m.exch ? ' · ' + m.exch : ''}</span>
         <span className="sp" />
         <button className="btn" title="Compare with similar funds or the S&P 500" onClick={() => onCmd(compareWith)}>COMPARE ▸</button>
-        <button className="btn" title="Buy 1 share at the last price in your portfolio (edit with PORT BUY/SELL)" onClick={() => onCmd(`PORT BUY ${sym} 1`)}>+ PORTFOLIO</button>
+        <button className={'btn' + (watching ? ' on' : '')} title={watching ? 'In your watchlist: click to remove' : 'Add to MY LIST at the top of the watchlist'} onClick={() => onCmd(`WATCH ${watching ? 'DEL' : 'ADD'} ${sym}`)}>{watching ? '✓ WATCHING' : '+ WATCH'}</button>
       </div>
       <Tabs tabs={tabs} val={t} set={setTab} />
       <ViewBoundary key={sym + t}>{body}</ViewBoundary>
@@ -90,7 +90,9 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, bt
 }
 
 // ---------------------------------------------------------------- MARKETS
-function MarketsScreen({ tab, setTab, load, onPick, tick }) {
+/** MARKETS and MACRO: the same tabbed screen with different tabs. */
+function MarketsScreen({ tabs, tab: tab0, setTab, load, onPick, tick, mine }) {
+  const tab = tabs.some((x) => x[0] === tab0) ? tab0 : tabs[0][0];
   const st = useAsync(async () => {
     const kind = MKT_SYMS[tab];
     if (kind) {
@@ -101,26 +103,14 @@ function MarketsScreen({ tab, setTab, load, onPick, tick }) {
   }, [tab]);
   let body;
   if (st.loading) body = <Loading what={tab} />;
-  else if (MKT_SYMS[tab]) body = <MONView key={tab} kind={MKT_SYMS[tab]} onPick={onPick} tick={tick} />;
+  else if (MKT_SYMS[tab]) body = <MONView key={tab} kind={MKT_SYMS[tab]} onPick={onPick} tick={tick} onTab={setTab} />;
   else if (tab === 'SECTORS') body = <SECTView onPick={onPick} tick={tick} />;
   else if (tab === 'RATES') body = <YCRVView tick={tick} />;
   else if (tab === 'SCREENER') body = <SCRView onPick={onPick} />;
+  else if (tab === 'MOVERS') body = <MOVView onPick={onPick} mine={mine} />;
+  else if (tab === 'EARNINGS') body = <EARNView onPick={onPick} mine={mine} />;
   else body = <ECOView tick={tick} />;
-  return <div className="fill"><Tabs tabs={MKT_TABS.map((x) => x[0])} val={tab} set={setTab} /><ViewBoundary key={tab}>{body}</ViewBoundary></div>;
-}
-
-// ---------------------------------------------------------------- PORTFOLIO
-function PortfolioScreen({ tab, setTab, port, bench, load, onPick, onCmd, tick }) {
-  const syms = port.positions.map((p) => p.sym);
-  const st = useAsync(async () => {
-    if (tab === 'RISK') { await load([...syms, bench]); await ensureProfiles(syms.filter((x) => getMeta(x).type === 'ETF')); }
-    return true;
-  }, [tab, syms.join(','), bench]);
-  let body;
-  if (tab === 'RISK') body = st.loading ? <Loading what="RISK" /> : <RISKView port={port} bench={bench} onPick={onPick} tick={tick} />;
-  else if (tab === 'EVENTS') body = <EVTSView syms={[...new Set([...syms, ...topHoldings(10).map((h) => h.sym)])]} onPick={onPick} tick={tick} />;
-  else body = <PORTView port={port} onPick={onPick} onCmd={onCmd} tick={tick} />;
-  return <div className="fill"><Tabs tabs={PORT_TABS.map((x) => x[0])} val={tab} set={setTab} /><ViewBoundary key={tab}>{body}</ViewBoundary></div>;
+  return <div className="fill"><Tabs tabs={tabs.map((x) => x[0])} val={tab} set={setTab} /><ViewBoundary key={tab}>{body}</ViewBoundary></div>;
 }
 
 // ---------------------------------------------------------------- app
@@ -131,34 +121,32 @@ function App() {
   const [screen, setScreen] = useState('SEC');
   const [secTab, setSecTab] = useState(prefs.secTab || 'CHART');
   const [mktTab, setMktTab] = useState('INDICES');
-  const [portTab, setPortTab] = useState('HOLDINGS');
+  const [macroTab, setMacroTab] = useState('OVERVIEW');
   const [etfTab, setEtfTab] = useState('ALL');
   const [comp, setComp] = useState(null);
   const [tf, setTf] = useState('1Y');
-  const [bt, setBt] = useState({ strat: 'SMA', params: defaultParams('SMA'), range: '10Y' });
-  const [btMode, setBtMode] = useState('EQ');
   const [live, setLive] = useState(true);
   const [tick, setTick] = useState(0);
   const [status, setStatus] = useState(null);
   const [modal, setModal] = useState(null);
   const [pane, setPane] = useState(2);
-  const [port, setPort] = useState(() => savedCustom() || modelPortfolio());
   const [newsMode, setNewsMode] = useState('SYM');
-  const [gpOpt, setGpOpt] = useState({ style: 'AUTO', sma: true, bb: false, log: false, lower: 'VOL', ...(prefs.gp || {}) });
+  // chart options: style and the volume panel are remembered; charts always open on a linear scale
+  const [gpOpt, setGpOpt] = useState(() => { const g = prefs.gp || {}; return { style: g.style || 'AUTO', vol: g.vol !== false && g.lower !== 'NONE', ev: g.ev, log: false }; });
   const [hist, setHist] = useState(() => lsGet(KEYS.hist, []));
+  const [myList, setMyList] = useState(() => savedWatch());
   const [cmd, setCmd] = useState(''), [hIdx, setHIdx] = useState(-1), [focus, setFocus] = useState(false), [showH, setShowH] = useState(false);
   const [search, setSearch] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [riskBench, setRiskBench] = useState(BENCH);
   const inputRef = useRef(null);
   const ref = useRef({});
-  ref.current = { active, screen, secTab, comp, modal, pane, port };
+  ref.current = { active, screen, secTab, comp, modal, pane, myList };
 
   // ---- back/forward navigation: every change of screen, security, tab or comparison is a step.
   // Steps are mirrored into the browser history, so the ◀ ▶ buttons, Alt+← / Alt+→, the
   // browser's own buttons and trackpad swipes all walk through the same list.
-  const nav = { screen, active, secTab, mktTab, portTab, etfTab, comp };
-  const keyOf = (n) => [n.screen, n.active, n.secTab, n.mktTab, n.portTab, n.etfTab, n.comp && n.comp.id].join('|');
+  const nav = { screen, active, secTab, mktTab, macroTab, etfTab, comp };
+  const keyOf = (n) => [n.screen, n.active, n.secTab, n.mktTab, n.macroTab, n.etfTab, n.comp && n.comp.id].join('|');
   const navKey = keyOf(nav);
   const hist2 = useRef({ back: [], fwd: [], prev: null, prevKey: null, restoring: false });
   const [canNav, setCanNav] = useState({ back: false, fwd: false });
@@ -184,8 +172,8 @@ function App() {
   const restore = (s) => {
     const h = hist2.current;
     h.restoring = keyOf(s) !== h.prevKey;
-    setScreen(s.screen); setActive(s.active); setSecTab(s.secTab); setMktTab(s.mktTab);
-    setPortTab(s.portTab); setEtfTab(s.etfTab); setComp(s.comp); setPane(2);
+    setScreen(s.screen); setActive(s.active); setSecTab(s.secTab); setMktTab(s.mktTab); setMacroTab(s.macroTab);
+    setEtfTab(s.etfTab); setComp(s.comp); setPane(2);
   };
   const stepBack = () => { const h = hist2.current, s = h.back.pop(); if (!s) return; h.fwd.push(h.prev); restore(s); syncNav(); };
   const stepFwd = () => { const h = hist2.current, s = h.fwd.pop(); if (!s) return; h.back.push(h.prev); restore(s); syncNav(); };
@@ -209,13 +197,34 @@ function App() {
   const note = (m) => setStatus({ msg: m, err: false, id: Date.now() });
   const err = (m) => setStatus({ msg: m, err: true, id: Date.now() });
 
-  useEffect(() => lsSet(KEYS.port, port.model ? { model: true } : port), [port]);
+  useEffect(() => lsSet(KEYS.watch, myList), [myList]);
   useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab }), [gpOpt, secTab]);
   useEffect(() => { if (!status) return; const id = setTimeout(() => setStatus(null), status.err ? 9000 : 5000); return () => clearTimeout(id); }, [status]);
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
-  // refresh the ETF ranking without holding up startup; load any newly ranked funds for the watchlist
+  // refresh the ETF ranking (ETFS screen, theme lookups) without holding up startup
+  useEffect(() => { loadETFAssets().then((ok) => ok && setTick((t) => t + 1)); }, []);
+  // today's S&P 500 movers for the watchlist, refreshed every minute
+  const movers = useSP500(60000);
+  // background loading: the current security's tabs first, then every other screen's data, so
+  // switching screens later doesn't mean waiting (see lib/prefetch.js)
+  useEffect(() => { const id = setTimeout(() => prefetchSecurity(active), 600); return () => clearTimeout(id); }, [active]);
+  // staged loading after the page is up: the watchlist first (it's on screen), then the Treasury
+  // curve and the S&P 500 top ten, then everything behind the other screens (lib/prefetch.js)
   useEffect(() => {
-    loadETFAssets().then(async (ok) => { if (ok) { await ensureAll(largestETFs(WATCH_ETFS).syms); setTick((t) => t + 1); } });
+    if (!isLive()) return;
+    let on = true;
+    (async () => {
+      const watch = [...new Set([...savedWatch(), ...WATCH.flatMap((g) => g.syms)])];
+      const bad = await ensureAll(watch);
+      if (!on) return;
+      setTick((t) => t + 1);
+      if (bad.length) err(`NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`);
+      await Promise.all([loadCurve(), ensureAll(topHoldings().map((h) => h.sym))]);
+      if (!on) return;
+      setTick((t) => t + 1);
+      prefetchScreens();
+    })();
+    return () => { on = false; };
   }, []);
 
   // updates: real quotes every 20 s, or simulated ticks every 1.5 s
@@ -267,34 +276,24 @@ function App() {
     if (fn === 'HELP') { setModal({ type: 'help' }); return; }
     if (fn === 'TICKER') { if (await need([sym0])) openSec(sym0); return; }
 
-    // security tabs (DES, GP, FA, ANR, EE, HDS, INS, DVD, CF, OMON, BT)
+    // security tabs (DES, GP, FA, ANR, EE, HDS, INS, DVD, CF, OMON)
     if (SEC_CODE[fn]) {
       if (fn === 'GP' && P.syms.length > 1) { await openComp(P.syms, 'GROWTH'); return; }
       const sy = P.syms[0] || cur.active;
-      if (fn === 'BT') {
-        const strat = P.strat || bt.strat;
-        let params = P.strat || P.nums.length ? defaultParams(strat) : bt.params;
-        if (P.nums.length) STRATS[strat].params.forEach(([k], i) => { if (P.nums[i] != null) params = { ...params, [k]: P.nums[i] }; });
-        try { validateParams(strat, params); } catch (e) { err(e.message); return; }
-        setBt((b) => ({ ...b, strat, params, range: P.tf === 'MAX' ? 'MAX' : P.tf === '10Y' ? '10Y' : b.range }));
-      }
       if (fn === 'GP' && P.tf) setTf(P.tf);
       if (await need([sy])) openSec(sy, SEC_CODE[fn]);
       return;
     }
     if (MKT_CODE[fn] || fn === 'MKTS') { if (MKT_CODE[fn]) setMktTab(MKT_CODE[fn]); setScreen('MKTS'); setPane(2); return; }
-    if (PORT_CODE[fn] && fn !== 'PORT') {
-      if (fn === 'RISK') setRiskBench(P.syms[0] || BENCH);
-      setPortTab(PORT_CODE[fn]); setScreen('PORT'); setPane(2);
-      return;
-    }
+    if (MACRO_CODE[fn] || fn === 'MACRO') { if (MACRO_CODE[fn]) setMacroTab(MACRO_CODE[fn]); setScreen('MACRO'); setPane(2); return; }
     switch (fn) {
       case 'ETF': { const t = etfTabFromWords(P.raw.split(' ').slice(1)); if (t) setEtfTab(t); setScreen('ETF'); setPane(2); return; }
       case 'COMP': case 'CORR': case 'RV': {
         let list = [...new Set(P.syms)], why = null;
         if (list.length < 2) {
           const s = list[0] || cur.active, info = ETF_INFO[s];
-          if (fn === 'RV' && peersOf(s)) { list = peersOf(s); why = `${s} and the largest S&P 500 companies in its sector`; }
+          if (fn === 'CORR') { list = ['SPY', 'EFA', 'TLT', 'HYG', 'GLD', 'UUP']; why = 'Major asset classes: U.S. stocks, international stocks, Treasuries, high-yield credit, gold, the dollar (correlation is on SUMMARY)'; }
+          else if (fn === 'RV' && peersOf(s)) { list = peersOf(s); why = `${s} and the largest S&P 500 companies in its sector`; }
           else if (info) {
             const others = themesBySize().filter((t) => t.group === info.group && t.name !== info.theme).slice(0, 2).map((t) => t.rep);
             const own = themeOf(s);
@@ -308,35 +307,25 @@ function App() {
         return;
       }
       case 'NEWS': if (await need([sym0])) { setActive(sym0); setNewsMode('SYM'); setPane(3); } return;
-      case 'PORT': {
-        const sub = P.args[0], sy = P.args[1] && P.args[1].toUpperCase(), sh = parseFloat(P.args[2]);
-        if (sub === 'BUY' || sub === 'ADD' || sub === 'SELL') {
-          if (!sy || !isSym(sy) || !(sh > 0)) { err(`USAGE: PORT ${sub} <TICKER> <SHARES> [PRICE]`); return; }
-          if (!(await need([sy]))) return;
-          let px = parseFloat(P.args[3]);
-          if (!(px > 0)) px = quote(sy).last;
-          if (sub === 'SELL') {
-            const ex = cur.port.positions.find((x) => x.sym === sy);
-            if (!ex) { err(`${sy} NOT IN PORTFOLIO`); return; }
-            const qty = Math.min(sh, ex.sh), gain = (px - ex.cost) * qty;
-            setPort((p) => ({ ...p, model: null, realized: (p.realized || 0) + gain, positions: p.positions.map((x) => (x.sym === sy ? { ...x, sh: +(x.sh - qty).toFixed(6) } : x)).filter((x) => x.sh > 1e-9) }));
-            note(`SOLD ${qty} ${sy} @ ${fx(px)} · realized ${gain >= 0 ? '+' : ''}${fx(gain)}`);
-          } else {
-            setPort((p) => {
-              const ex = p.positions.find((x) => x.sym === sy);
-              const positions = ex ? p.positions.map((x) => (x.sym === sy ? { sym: sy, sh: x.sh + sh, cost: (x.sh * x.cost + sh * px) / (x.sh + sh) } : x)) : [...p.positions, { sym: sy, sh, cost: px }];
-              return { ...p, model: null, positions };
-            });
-            note(`BOUGHT ${sh} ${sy} @ ${fx(px)} · see PORTFOLIO`);
-            if (cur.screen === 'SEC') return; // stay on the security when added from its page
-          }
-        } else if (sub === 'DEL' || sub === 'REMOVE') {
-          if (!cur.port.positions.some((x) => x.sym === sy)) { err(`${sy || '?'} NOT IN PORTFOLIO`); return; }
-          setPort((p) => ({ ...p, model: null, positions: p.positions.filter((x) => x.sym !== sy) })); note(`REMOVED ${sy}`);
-        } else if (sub === 'CLEAR') { setPort({ positions: [], realized: 0, model: null }); note('PORTFOLIO CLEARED'); }
-        else if (sub === 'RESET') { await needSome(topHoldings().map((h) => h.sym)); setPort(modelPortfolio()); note('MODEL PORTFOLIO RESTORED'); }
-        else if (sub) { err('PORT subcommands: BUY, SELL, DEL, RESET, CLEAR'); return; }
-        setPortTab('HOLDINGS'); setScreen('PORT'); setPane(2);
+      case 'WATCH': {
+        const sub = P.args[0], list = [...new Set(P.args.slice(1).map((x) => x.toUpperCase()).filter(isSym))];
+        if (sub === 'ADD') {
+          if (!list.length) { err('USAGE: WATCH ADD <TICKER> [TICKER …]'); return; }
+          const fresh = list.filter((s) => !cur.myList.includes(s)), ok = [];
+          for (const s of fresh) if (await need([s])) ok.push(s);
+          if (ok.length) { setMyList((l) => [...l, ...ok.filter((s) => !l.includes(s))]); note(`ADDED ${ok.join(', ')} TO MY LIST`); }
+          else if (!fresh.length) note(`${list.join(', ')} ALREADY IN MY LIST`);
+          return;
+        }
+        if (sub === 'DEL' || sub === 'REMOVE') {
+          const gone = list.filter((s) => cur.myList.includes(s));
+          if (!gone.length) { err(`${list.join(', ') || '?'} NOT IN MY LIST`); return; }
+          setMyList((l) => l.filter((s) => !gone.includes(s))); note(`REMOVED ${gone.join(', ')} FROM MY LIST`);
+          return;
+        }
+        if (sub === 'CLEAR') { setMyList([]); note('MY LIST CLEARED'); return; }
+        if (sub) { err('WATCH subcommands: ADD, DEL, CLEAR'); return; }
+        setPane(1);
         return;
       }
       case 'EXPORT': {
@@ -364,11 +353,11 @@ function App() {
       if (e.key === 'Escape') { if (ref.current.modal) setModal(null); inputRef.current && inputRef.current.focus(); return; }
       if (e.key === '/' && !inInput) { e.preventDefault(); inputRef.current && inputRef.current.focus(); return; }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey && (!inInput || !e.target.value)) { e.preventDefault(); goRef.current[e.key === 'ArrowLeft' ? 'goBack' : 'goFwd'](); return; }
-      const fk = { F1: 'HELP', F2: 'MKTS', F3: 'ETF', F4: 'PORT', F5: 'REFRESH' }[e.key];
+      const fk = { F1: 'HELP', F2: 'MKTS', F3: 'MACRO', F4: 'ETF', F5: 'REFRESH' }[e.key];
       if (fk) { e.preventDefault(); runRef.current(fk); return; }
       if (!inInput && ref.current.pane === 1 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault();
-        const list = watchGroups().flatMap((g) => g.syms), i = list.indexOf(ref.current.active);
+        const list = watchGroups(ref.current.myList).flatMap((g) => g.syms), i = list.indexOf(ref.current.active);
         const j = Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + (e.key === 'ArrowDown' ? 1 : -1)));
         runRef.current(list[j]);
       }
@@ -411,15 +400,18 @@ function App() {
 
   // ---- workspace
   EXP.view = null;
+  // MY LIST names, highlighted on MOVERS and EARNINGS
+  const mine = useMemo(() => new Set(myList), [myList]);
   let vp;
-  if (screen === 'SEC') vp = <SecurityScreen sym={active} tab={secTab} setTab={setSecTab} tick={tick} tf={tf} setTf={setTf} gpOpt={gpOpt} setGpOpt={setGpOpt} bt={bt} setBt={setBt} btMode={btMode} setBtMode={setBtMode} onPick={pick} onCmd={run} />;
+  if (screen === 'SEC') vp = <SecurityScreen sym={active} tab={secTab} setTab={setSecTab} tick={tick} tf={tf} setTf={setTf} gpOpt={gpOpt} setGpOpt={setGpOpt} onPick={pick} onCmd={run} watching={myList.includes(active)} />;
   else if (screen === 'COMP' && comp) vp = <COMPView key={comp.id} syms={comp.syms} tab0={comp.tab0} note={comp.note} onPick={pick} tick={tick} />;
-  else if (screen === 'MKTS') vp = <MarketsScreen tab={mktTab} setTab={setMktTab} load={needSome} onPick={pick} tick={tick} />;
-  else if (screen === 'ETF') vp = <ETFView tab={etfTab} onPick={pick} onCmd={run} tick={tick} />;
-  else vp = <PortfolioScreen tab={portTab} setTab={setPortTab} port={port} bench={riskBench} load={needSome} onPick={pick} onCmd={run} tick={tick} />;
+  else if (screen === 'MKTS') vp = <MarketsScreen tabs={MKT_TABS} tab={mktTab} setTab={setMktTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
+  else if (screen === 'MACRO') vp = <MarketsScreen tabs={MACRO_TABS} tab={macroTab} setTab={setMacroTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
+  else vp = <ETFView tab={etfTab} onPick={pick} onCmd={run} tick={tick} />;
   const scrBar = (
     <span className="scrbar">
-      {SCREENS.map(([k, l]) => <button key={k} className={'scr' + (k === 'SEC' ? ' sec' : '') + (screen === k ? ' on' : '')} title={k === 'SEC' ? active : undefined} onClick={() => goScreen(k)}>{k === 'SEC' ? active : l}</button>)}
+      {/* COMPARE isn't a starting point (it needs securities picked first), so it's opened from a security, an ETF list or COMP, not from here */}
+      {SCREENS.filter(([k]) => k !== 'COMP').map(([k, l]) => <button key={k} className={'scr' + (k === 'SEC' ? ' sec' : '') + (screen === k || (k === 'SEC' && screen === 'COMP') ? ' on' : '')} title={k === 'SEC' ? active : undefined} onClick={() => goScreen(k)}>{k === 'SEC' ? active : l}</button>)}
     </span>
   );
   const showHints = focus && showH && q0 && (fnMatches.length || search.length);
@@ -451,7 +443,7 @@ function App() {
       </header>
       <main className="grid">
         <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className={live ? 'lb' : 'mut'}>{live ? (isLive() ? '● LIVE' : '● SIM') : '❚❚ PAUSED'}</span>}>
-          <Watchlist active={active} onPick={pick} tick={tick} />
+          <Watchlist active={active} onPick={pick} onCmd={run} tick={tick} mine={myList} movers={movers.data ? movers.data.rows : null} moversErr={movers.err} />
         </Pane>
         <Pane n={2} title={SCREENS.find((x) => x[0] === screen)[1]} cls="p-work" act={pane === 2} onFocus={() => setPane(2)} right={<button className="btn" title="Download this table as CSV" onClick={() => run('EXPORT')}>EXPORT</button>}>
           <ViewBoundary key={screen}>{vp}</ViewBoundary>
@@ -467,7 +459,7 @@ function App() {
         <button className="btn" onClick={() => setLive((l) => !l)}>{live ? '❚❚ PAUSE' : '▶ RESUME'}</button>
         {status && <span className={'msg ' + (status.err ? 'neg' : 'dim')}>{status.err ? '⚠ ' : '› '}{status.msg}</span>}
         <span className="shorts">
-          {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'ETFS', 'ETF'], ['F4', 'PORTFOLIO', 'PORT'], ['F5', 'REFRESH']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}
+          {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'MACRO'], ['F4', 'ETFS', 'ETF'], ['F5', 'REFRESH']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}
         </span>
       </footer>
       {/* Phones show one pane at a time; this bar switches between them (hidden on wider screens). */}
@@ -476,13 +468,29 @@ function App() {
           ['WATCH', () => setPane(1), pane === 1],
           [active, () => goScreen('SEC'), pane === 2 && (screen === 'SEC' || screen === 'COMP')],
           ['MKTS', () => goScreen('MKTS'), pane === 2 && screen === 'MKTS'],
+          ['MACRO', () => goScreen('MACRO'), pane === 2 && screen === 'MACRO'],
           ['ETFS', () => goScreen('ETF'), pane === 2 && screen === 'ETF'],
-          ['PORT', () => goScreen('PORT'), pane === 2 && screen === 'PORT'],
           ['NEWS', () => setPane(3), pane === 3],
         ].map(([l, go, on], i) => <button key={i} className={'mtab' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined} onClick={go}>{l}</button>)}
       </nav>
       {modal && <Modal modal={modal} close={() => setModal(null)} run={run} />}
     </div>
+  );
+}
+
+/** The opening paragraphs of a story (fetched by the server, about 120 words), or the feed's one-line summary until then / if the site can't be read. */
+function NewsExcerpt({ it }) {
+  const url = it.link && isLive() ? '/api/article?url=' + encodeURIComponent(it.link) : null;
+  const st = useAsync(() => (url ? cachedApi(url, 86400e3, 20000) : null), [url]);
+  const summary = it.body && it.body.length ? it.body : ['No summary in the feed.'];
+  const paras = st.data && st.data.paras;
+  if (paras && paras.length) return <div className="excerpt">{paras.map((p, i) => <p key={i}>{p}</p>)}</div>;
+  return (
+    <>
+      {summary.map((p, i) => <p key={i}>{p}</p>)}
+      {url && st.loading && <p className="mut"><span className="blink">■</span> LOADING PREVIEW…</p>}
+      {url && st.err && <p className="mut" title={String(st.err)}>No preview: the publisher’s page couldn’t be read (often a paywall). The full story is one click away.</p>}
+    </>
   );
 }
 
@@ -497,10 +505,10 @@ function Modal({ modal, close, run }) {
             <>
               <div className="mut">{timeLabel(modal.it.ts)} NY · {modal.it.src} · {modal.it.sym}</div>
               <h3 className="headline">{modal.it.head}</h3>
-              {(modal.it.body && modal.it.body.length ? modal.it.body : ['No summary in the feed.']).map((p, i) => <p key={i}>{p}</p>)}
+              <NewsExcerpt it={modal.it} />
               {modal.it.link && <p><a className="btn" style={{ textDecoration: 'none', display: 'inline-block' }} href={modal.it.link} target="_blank" rel="noopener noreferrer">OPEN FULL ARTICLE ↗</a></p>}
               {modal.it.sym !== 'MACRO' && <p><button className="btn" onClick={() => go(modal.it.sym)}>OPEN {modal.it.sym}</button></p>}
-              <div className="disc">{modal.it.link ? "Headline and summary from Yahoo Finance's RSS feed; the full story is on the publisher's site." : 'Generated from simulated prices. Not real news.'}</div>
+              <div className="disc">{modal.it.link ? "Headline from Yahoo Finance's RSS feed; the preview is the story's opening paragraphs, and the full story is on the publisher's site." : 'Generated from simulated prices. Not real news.'}</div>
             </>
           )}
         </div>
@@ -513,16 +521,16 @@ function Help({ go }) {
   const row = (f) => <tr key={f[0]} className="click" onClick={() => go(f[3])} title={`Run: ${f[3]}`}><td className="l amb" style={{ width: 280, whiteSpace: 'normal' }}>{f[1]}</td><td className="l dim" style={{ whiteSpace: 'normal' }}>{f[2]}</td><td className="w">{f[3]}</td></tr>;
   return (
     <>
-      <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the five buttons at the top right: the current security, COMPARE, MARKETS, ETFS and PORTFOLIO. Each screen has tabs. Click any row in a table to open that security.</p>
+      <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the buttons at the top: the current security, MARKETS (stocks), MACRO (rates, currencies, commodities, crypto, economy) and ETFS. COMPARE opens from COMPARE ▸ on a security, from ticked rows on ETFS, or with COMP VOO QQQ. Each screen has tabs. Click any row in a table to open that security.</p>
       <h3>SCREENS</h3>
       <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] === 'SCREENS').map(row)}</tbody></table></div>
       <h3>OPTIONAL SHORTCUTS</h3>
-      <p className="dim">Bloomberg-style codes that jump straight to a tab. Security tabs: {SEC_TABS.map(([t, ...c]) => `${t} (${c.join('/')})`).join(' · ')}. Markets tabs: {MKT_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}.</p>
+      <p className="dim">Bloomberg-style codes that jump straight to a tab. Security tabs: {SEC_TABS.map(([t, ...c]) => `${t} (${c.join('/')})`).join(' · ')}. Markets tabs: {MKT_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}. Macro tabs: {MACRO_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}.</p>
       <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] !== 'SCREENS').map(row)}</tbody></table></div>
       <h3>KEYBOARD</h3>
-      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 ETFs · F4 portfolio · F5 refresh. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
+      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
-      <p>The watchlist shows each region's headline index, the 10-year Treasury yield, the dollar, gold, crude and bitcoin, then one ETF for each of the five largest investment themes (the biggest fund in each, so no S&P 500 duplicates) and the ten largest S&P 500 companies by index weight. The default portfolio puts ${fx(MODEL.notional, 0)} into those ten companies, weighted by index weight, bought a year ago; it's rebuilt from the current top ten every visit until you change it (PORT RESET goes back to it). Comparisons and risk use the S&P 500 ({BENCH}) as the benchmark.</p>
+      <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
       <p>{isLive()
         ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings and insider trades from SEC EDGAR; option chains from Cboe. No keys or accounts.'
@@ -539,21 +547,22 @@ function Help({ go }) {
   say(isLive() ? 'LOADING S&P 500 CONSTITUENTS…' : 'STARTING SIMULATED ENGINE…');
   await loadUniverse();
   if (isLive()) useCachedETFAssets(); // fresh asset data is fetched in the background once the page is up
-  OLD_PORT_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch { /* storage disabled */ } });
-  const saved = savedCustom();
-  const want = [...new Set([BENCH, ...WATCH.flatMap((g) => g.syms), ...largestETFs(WATCH_ETFS).syms, ...topHoldings().map((h) => h.sym), ...((saved && saved.positions) || []).map((p) => p.sym)])];
+  OLD_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch { /* storage disabled */ } });
+  // Startup waits only for what the first screen shows: the opening security and the S&P 500
+  // benchmark. The watchlist, Treasury curve and everything else load right after the page is up
+  // (see the staged loading effect in App), so the terminal appears in a couple of seconds.
+  const first = topHoldings()[0]?.sym || BENCH;
+  const want = [...new Set([first, BENCH])];
   if (isLive()) {
-    const cp = loadCurve();
-    const bad = await ensureAll(want, (d, n, s) => say(`LOADING MARKET DATA ${d}/${n} · ${s}`));
-    say('LOADING TREASURY CURVE…');
-    await cp;
-    if (bad.includes(BENCH) && bad.length > want.length / 2) {
+    say(`LOADING ${first}…`);
+    const bad = await ensureAll(want);
+    if (bad.length === want.length) {
       S.bootErr = `Yahoo Finance unreachable (${bad.length}/${want.length} symbols failed)`;
       S.mode = 'SIM';
       for (const k of Object.keys(S.bars)) delete S.bars[k];
       for (const k of Object.keys(S.meta)) delete S.meta[k];
       S.miss.clear();
     } else if (bad.length) S.bootWarn = `NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`;
-  } else want.forEach(getBars);
+  } else [...new Set([...want, ...savedWatch(), ...WATCH.flatMap((g) => g.syms), ...topHoldings().map((h) => h.sym)])].forEach(getBars);
   createRoot(document.getElementById('root')).render(<App />);
 })();

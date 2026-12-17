@@ -1,7 +1,6 @@
 // Security > CHART tab: price chart with indicators.
 import React, { useMemo, useCallback, useEffect, useState } from 'react';
-import { getBars, getMeta, quote, dps, isLive, isSimSym, api, S, windowStart, simIntradaySeries, TFS } from '../lib/data.js';
-import { sma, bollinger, rsi, macd, alignCloses, simpleReturns, std, mean, pearson, beta, maxDrawdown } from '../lib/analytics.js';
+import { getBars, getMeta, quote, dps, isLive, isSimSym, api, cachedApi, S, windowStart, simIntradaySeries, TFS } from '../lib/data.js';
 import { fx, fsg, fpct, cls } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
 import { Canvas, Head, Seg, Empty, usePan, useFullHistory, TOUCH } from '../ui.jsx';
@@ -9,21 +8,21 @@ import { fullBars, fullEvents } from '../lib/funds.js';
 import { EXP } from '../lib/exporter.js';
 
 /** Indicators are computed on the full history, then sliced to the window, so the first bars aren't warm-up artefacts. */
-function dailySeries(all0, tf, pan = 0) {
-  const len = all0.length - windowStart(all0, tf), end = Math.max(len, all0.length - pan);
-  // indicators see everything up to the window's end, so a panned window is computed the same way
-  const all = all0.slice(0, end), c = all.map((b) => b.c), st = end - len;
-  const s50 = sma(c, 50), s200 = sma(c, 200), bb = bollinger(c, 20, 2), r = rsi(c, 14), m = macd(c);
-  const cut = (a) => a.slice(st);
-  return { bars: all.slice(st), prevClose: st > 0 ? all[st - 1].c : null,
-    ind: { s50: cut(s50), s200: cut(s200), bb: { up: cut(bb.up), mid: cut(bb.mid), lo: cut(bb.lo) }, rsi: cut(r), macd: { line: cut(m.line), signal: cut(m.signal), hist: cut(m.hist) } } };
+/** Years of price history a security has: from its first trading day when known, else from the bars loaded. */
+function historyYears(sym, bars) {
+  const f = getMeta(sym).first, last = bars.length ? bars[bars.length - 1].t : null;
+  if (f && last) return (Date.parse(last) - Date.parse(f)) / (365.25 * 864e5);
+  if (!isLive() && bars.length > 1) return (Date.parse(bars[bars.length - 1].t) - Date.parse(bars[0].t)) / (365.25 * 864e5);
+  return null;
 }
-/** Intraday bars from..to (indexes into all). Indicators use the bars before the window too. */
+/** The window of daily bars a range shows, `pan` bars back from the latest. */
+function dailySeries(all, tf, pan = 0) {
+  const len = all.length - windowStart(all, tf), end = Math.max(len, all.length - pan), st = end - len;
+  return { bars: all.slice(st, end), prevClose: st > 0 ? all[st - 1].c : null };
+}
+/** Intraday bars from..to (indexes into all). */
 function intraSeries(all, from = 0, to = all.length) {
-  const bars = all.slice(0, to), c = bars.map((b) => b.c), r = rsi(c, 14), m = macd(c), bb = bollinger(c, 20, 2);
-  const cut = (a) => a.slice(from);
-  return { bars: bars.slice(from), prevClose: from > 0 ? all[from - 1].c : null,
-    ind: { s50: null, s200: null, bb: { up: cut(bb.up), mid: cut(bb.mid), lo: cut(bb.lo) }, rsi: cut(r), macd: { line: cut(m.line), signal: cut(m.signal), hist: cut(m.hist) } } };
+  return { bars: all.slice(from, to), prevClose: from > 0 ? all[from - 1].c : null };
 }
 /** First index in bars whose date is on or after d (bars sorted by t). */
 function firstOnOrAfter(bars, d) {
@@ -83,12 +82,17 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   useEffect(() => {
     if (!isLive() || !isEq || isSimSym(sym)) return undefined;
     let on = true;
-    api(`/api/earnings?sym=${encodeURIComponent(sym)}`, 60000).then((j) => on && setEarn({ sym, ...j })).catch(() => on && setEarn({ sym, events: [] }));
+    cachedApi(`/api/earnings?sym=${encodeURIComponent(sym)}`, 1800e3, 60000).then((j) => on && setEarn({ sym, ...j })).catch(() => on && setEarn({ sym, events: [] }));
     return () => { on = false; };
   }, [sym, isEq]);
   const earnOk = earn && earn.sym === sym ? earn : null;
-  // MAX: the full history since inception, fetched the first time MAX is picked for a symbol
-  const full = tf === 'MAX', fh = useFullHistory(sym, full), src = full ? fullBars(sym) : getBars(sym);
+  // MAX: the full history since inception, fetched the first time MAX is picked for a symbol, or
+  // when you pan back past the start of the 10 years loaded at startup (so 10Y can pan too).
+  // Once it's loaded, every daily range uses it.
+  const [more, setMore] = useState(null);
+  const full = tf === 'MAX', fh = useFullHistory(sym, full || more === sym);
+  const src = !intra && (full || fh.ready) ? fullBars(sym) : getBars(sym);
+  const canMore = !intra && !full && isLive() && !fh.ready && !fh.err && !S.csv.has(sym) && !isSimSym(sym);
 
   // scroll sideways to move the window back in time: by bars on daily charts (periods shorter
   // than MAX), by whole sessions on live 1D/5D charts (the server keeps about 60 sessions)
@@ -98,7 +102,11 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   if (intra) { if (ibOk) { nAll = starts.length; nWin = Math.min(nAll, tf === '1D' ? 1 : 5); } }
   else { nAll = src.length; nWin = nAll ? nAll - windowStart(src, tf) : 0; }
   // one chart-width of scrolling moves a whole window, except 1D where it moves three sessions
-  const { pan, onPan, reset } = usePan(nWin, nAll, sym + '|' + tf, intra && tf === '1D' ? 3 : nWin);
+  // ranges longer than the security has existed would only repeat MAX, so they aren't offered
+  const age = historyYears(sym, src);
+  const SPAN_Y = { '1M': 1 / 12, '3M': 0.25, '6M': 0.5, '1Y': 1, '2Y': 2, '5Y': 5, '10Y': 10 };
+  const tfOpts = TFS.filter((t) => !(t in SPAN_Y) || age == null || age >= SPAN_Y[t] * 0.97 || t === tf);
+  const { pan, onPan, reset } = usePan(nWin, nAll, sym + '|' + tf, intra && tf === '1D' ? 3 : nWin, canMore ? () => setMore(sym) : null);
   const D = useMemo(() => {
     let d;
     if (liveIntra) {
@@ -110,7 +118,7 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
     return { ...d, dp: dps(sym), tf, intra };
   }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin, earnOk, src]); // eslint-disable-line react-hooks/exhaustive-deps
   const draw = useCallback((ctx, W, H, hv) => {
-    if (D) drawPrice(ctx, W, H, hv, D, { ...opt, sma: opt.sma && !intra, ev: opt.ev !== false && !intra });
+    if (D) drawPrice(ctx, W, H, hv, D, { ...opt, vol: opt.vol !== false, ev: opt.ev !== false && !intra });
     else { ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText(ie ? 'INTRADAY UNAVAILABLE: ' + ie : 'LOADING INTRADAY…', 12, 16); }
   }, [D, opt, ie, intra]);
   EXP.view = D && (() => ({ name: `GP_${sym}_${tf}`, header: ['time', 'open', 'high', 'low', 'close', 'volume'], rows: D.bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v]) }));
@@ -118,26 +126,25 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const m = getMeta(sym), q = quote(sym), dp = dps(sym);
   const pr = D && D.bars.length > 1 ? (D.bars[D.bars.length - 1].c / (D.prevClose ?? D.bars[0].o) - 1) * 100 : null;
   const tog = (k, v) => setOpt((o) => ({ ...o, [k]: v ?? !o[k] }));
+  const hasVol = !!(D && D.bars.some((b) => b.v > 0)); // indices and currencies have no volume, so no toggle
   return (
     <div className="fill">
       <Head title={tf} right={<>
-        <Seg opts={TFS} val={tf} set={onTf} />
+        <Seg opts={tfOpts} val={tf} set={onTf} />
         <span className="vsep" />
         <Seg opts={[['AUTO', 'AUTO'], ['CANDLE', 'CNDL'], ['LINE', 'LINE']]} val={opt.style} set={(v) => tog('style', v)} title="Chart style" />
-        <button className={'btn' + (opt.sma && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('sma')} title="50 and 200-day simple moving averages (daily charts)"><i className="sw" style={{ background: C.s50 }} />SMA</button>
-        <button className={'btn' + (opt.bb ? ' on' : '')} onClick={() => tog('bb')} title="Bollinger bands, 20 periods, 2 standard deviations">BOLL</button>
         <button className={'btn' + (opt.log ? ' on' : '')} onClick={() => tog('log')} title="Logarithmic price scale">LOG</button>
         <button className={'btn' + (opt.ev !== false && !intra ? ' on' : '')} disabled={intra} onClick={() => tog('ev', opt.ev === false)} title="Earnings (E), dividend (D) and split (S) markers along the bottom of the chart; hover one for details">EVENTS</button>
-        <Seg opts={['VOL', 'RSI', 'MACD', 'NONE']} val={opt.lower} set={(v) => tog('lower', v)} title="Lower panel" />
+        {hasVol && <button className={'btn' + (opt.vol !== false ? ' on' : '')} onClick={() => tog('vol', opt.vol === false)} title="Volume bars below the price">VOL</button>}
       </>}>
         <span className={cls(pr)} title="Return over the chart's period">{fpct(pr)}</span>
         {full && D && !D.intra && D.bars.length > 1 && <span className="mut">SINCE <span className="amb">{D.bars[0].t.slice(0, 10)}</span></span>}
-        {full && fh.loading && <span className="amb blink">LOADING FULL HISTORY…</span>}
+        {(full || more === sym) && fh.loading && <span className="amb blink">LOADING {full ? 'FULL' : 'OLDER'} HISTORY…</span>}
         {full && fh.err && <span className="neg" title={fh.err}>FULL HISTORY UNAVAILABLE · SHOWING 10Y</span>}
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
         {earnOk && earnOk.next && earnOk.next >= new Date().toISOString().slice(0, 10) && <span className="mut" title="Next expected earnings release (Yahoo Finance)">NEXT EARNINGS <span className="amb">{earnOk.next}</span></span>}
-        {pan === 0 && (TOUCH
+        {pan === 0 && onPan && (TOUCH
           ? <span className="mut" title="Tap for prices, drag one finger to measure, drag two fingers sideways to move back and forward in time.">DRAG TO MEASURE · 2 FINGERS ⇆ TO PAN</span>
           : <span className="mut" title="Click and drag across the chart to measure the change between two dates. Scroll sideways (or Shift + wheel) to move back and forward in time.">DRAG TO MEASURE · SCROLL ⇆ TO PAN</span>)}
       </Head>

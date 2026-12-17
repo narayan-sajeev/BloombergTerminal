@@ -40,6 +40,7 @@ import email.utils
 import gzip
 import hashlib
 import html
+import html.parser
 import io
 import json
 import math
@@ -494,9 +495,91 @@ def news(s):
                 src = urllib.parse.urlsplit(link).netloc.replace("www.", "").split(".")[0]
             items.append({"id": f"{s}-{k}-{int(ts)}", "ts": ts, "src": (src or "Yahoo")[:14].upper(),
                           "head": title, "body": [desc] if desc else [], "link": link})
+            if link.startswith(("https://", "http://")):
+                NEWS_LINKS.add(link)
         items.sort(key=lambda x: -x["ts"])
         return {"s": s, "items": items[:40]}
     return CACHE.get(("news", s), 300, load, disk=False)
+
+
+# --------------------------------------------------------------------------- article excerpts
+# The news pop-up shows the opening paragraphs of a story under its headline. Only links that came
+# from the news feed above can be fetched (so the server can't be used to fetch arbitrary pages),
+# and only a short preview is kept: about EXCERPT_WORDS words, with the full story a click away.
+NEWS_LINKS = set()
+EXCERPT_WORDS, EXCERPT_PARAS = 120, 3
+_SKIP_TAGS = {"script", "style", "noscript", "nav", "header", "footer", "aside", "figure", "figcaption", "form", "button", "svg", "template"}
+_BOILER = re.compile(r"cookie|subscribe|sign (in|up)|newsletter|all rights reserved|advertis|click here|read more|"
+                     r"download the app|follow us|getty images|reporting by|editing by|^\(?(reuters|bloomberg|ap)\)?$", re.I)
+
+
+class _Paras(html.parser.HTMLParser):
+    """Collects the text of <p> elements, noting which sit inside an <article> and skipping page chrome."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip = self.article = 0
+        self.cur = None
+        self.out = []  # (text, inside_article)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP_TAGS:
+            self.skip += 1
+        elif tag == "article":
+            self.article += 1
+        elif tag == "p" and not self.skip:
+            self.cur = []
+        elif tag == "br" and self.cur is not None:
+            self.cur.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP_TAGS:
+            self.skip = max(0, self.skip - 1)
+        elif tag == "article":
+            self.article = max(0, self.article - 1)
+        elif tag == "p" and self.cur is not None:
+            self.out.append((re.sub(r"\s+", " ", "".join(self.cur)).strip(), self.article > 0))
+            self.cur = None
+
+    def handle_data(self, data):
+        if self.cur is not None and not self.skip:
+            self.cur.append(data)
+
+
+def article_excerpt(page):
+    """The opening paragraphs of a story page: prose paragraphs (inside <article> when the page has
+    one), boilerplate dropped, cut at about EXCERPT_WORDS words."""
+    p = _Paras()
+    try:
+        p.feed(page)
+    except Exception:  # a malformed page still gives whatever was read before the error
+        pass
+    paras = [(t, a) for t, a in p.out if len(t) >= 60 and t.count(" ") >= 8 and not _BOILER.search(t)]
+    if any(a for _, a in paras):
+        paras = [(t, a) for t, a in paras if a]
+    out, words = [], 0
+    for t, _ in paras:
+        if len(out) >= EXCERPT_PARAS or words >= EXCERPT_WORDS:
+            break
+        w = t.split()
+        if words + len(w) > EXCERPT_WORDS * 1.4:
+            t = " ".join(w[:max(20, EXCERPT_WORDS - words)]).rstrip(",;:") + " …"
+        out.append(t)
+        words += len(t.split())
+    return out
+
+
+def article(url):
+    if url not in NEWS_LINKS:
+        raise ValueError("only links from the news feed can be previewed")
+
+    def load():
+        page = http_get(url, {"Accept": "text/html,application/xhtml+xml"}, timeout=15, tries=1).decode("utf-8", "replace")
+        paras = article_excerpt(page)
+        if not paras:
+            raise NotFound("no readable text (the publisher may need a subscription or block automated reading)")
+        return {"url": url, "paras": paras, "site": urllib.parse.urlsplit(url).netloc.replace("www.", "")}
+    return CACHE.get(("article", url), 86400, load, disk=False)
 
 
 # --------------------------------------------------------------------------- S&P 500 universe
@@ -1721,20 +1804,46 @@ def _earn_timing(acc):
     return "AMC" if mins >= 16 * 60 else "BMO" if mins < 9 * 60 + 30 else "DMH"
 
 
-def earnings_dates(sub):
-    """Earnings release dates from SEC 8-K filings that report Item 2.02 (Results of Operations)."""
-    r = (sub.get("filings") or {}).get("recent") or {}
-    out, seen = [], set()
+def _earn_rows(r):
+    """Earnings releases in one columnar block of SEC filings: 8-Ks that report Item 2.02 (Results of Operations)."""
+    out = []
     for form, fdate, items, acc in zip(r.get("form", []), r.get("filingDate", []), r.get("items", []), r.get("acceptanceDateTime", [])):
         if form != "8-K" or "2.02" not in (items or "").replace(" ", "").split(","):
             continue
         # acceptance date, not filing date: filings accepted after 5:30 pm carry the next day's filing date
-        d = (acc or "")[:10] or fdate
-        if d in seen:
-            continue
-        seen.add(d)
-        out.append({"date": d, "time": _earn_timing(acc)})
-    out.sort(key=lambda x: x["date"])
+        out.append({"date": (acc or "")[:10] or fdate, "time": _earn_timing(acc)})
+    return out
+
+
+EARN_PAGES_MAX = 12  # older filing pages to read per company (heavy filers like banks have dozens)
+
+
+def sec_older_earnings(page):
+    """Earnings releases from one of a company's older filing pages. Those pages never change once
+    written, so only the matching rows are kept, on disk, for a month."""
+    return CACHE.get(("sec_earn_page", page), 30 * 86400,
+                     lambda: _earn_rows(get_json(f"https://data.sec.gov/submissions/{page}", sec_headers())))
+
+
+def earnings_dates(sub):
+    """Earnings release dates from SEC 8-K filings that report Item 2.02 (Results of Operations).
+    The main submissions file only lists a company's latest ~1,000 filings, which for a heavy filer
+    (a bank issuing structured notes files thousands a year) is under a year, so the older filing
+    pages it points to are read too, newest first."""
+    f = sub.get("filings") or {}
+    rows = _earn_rows(f.get("recent") or {})
+    pages = sorted((x for x in f.get("files") or [] if x.get("name")), key=lambda x: x.get("filingTo") or "", reverse=True)
+    for pg in pages[:EARN_PAGES_MAX]:
+        try:
+            rows += sec_older_earnings(pg["name"])
+        except (Upstream, NotFound) as e:
+            log(f"earnings: older SEC filings {pg['name']} unavailable ({e})")
+            break
+    out, seen = [], set()
+    for e in sorted(rows, key=lambda x: x["date"]):
+        if e["date"] not in seen:
+            seen.add(e["date"])
+            out.append(e)
     return out
 
 
@@ -1779,7 +1888,10 @@ def earnings(sym):
 # NO_SCREENER_JOB set) that job is skipped: hundreds of requests at every wake-up is the kind of
 # traffic that gets a free hosting service suspended.
 SCREEN_Q = {"regularMarketPrice": "px", "regularMarketChangePercent": "chg", "marketCap": "mcap", "trailingPE": "pe",
-            "forwardPE": "fpe", "priceToBook": "pb", "trailingAnnualDividendYield": "yld", "fiftyTwoWeekChangePercent": "y1"}
+            "forwardPE": "fpe", "priceToBook": "pb", "trailingAnnualDividendYield": "yld", "fiftyTwoWeekChangePercent": "y1",
+            # for Markets > MOVERS (volume vs normal) and EARNINGS (next report date, epoch seconds)
+            "regularMarketVolume": "vol", "averageDailyVolume3Month": "avgVol", "earningsTimestamp": "earnTs",
+            "earningsTimestampStart": "earnTs0"}
 FD_KEYS = {"targetMeanPrice": "tgt", "recommendationMean": "rating", "numberOfAnalystOpinions": "nAn", "revenueGrowth": "revG",
            "earningsGrowth": "epsG", "grossMargins": "gm", "operatingMargins": "om", "profitMargins": "nm",
            "returnOnEquity": "roe", "debtToEquity": "de"}
@@ -1826,7 +1938,7 @@ def screener_snapshot():
         return None
 
 
-def screen_quotes(syms):
+def screen_quotes(syms, ttl=900):
     out = {}
     for i in range(0, len(syms), 50):
         chunk = syms[i:i + 50]
@@ -1842,7 +1954,7 @@ def screen_quotes(syms):
                     res[q["symbol"]] = o
             return res
         try:
-            out.update(CACHE.get(("scrq", ",".join(chunk)), 900, load, quiet=True))
+            out.update(CACHE.get(("scrq", ",".join(chunk)), ttl, load, quiet=True))
         except (Upstream, NotFound) as e:
             log(f"screener quotes {chunk[0]}..: {e}")
     return out
@@ -1895,6 +2007,17 @@ def _screen_job(syms):
     log(f"screener: fundamentals for {len(syms)} companies in {time.time() - t0:.0f}s" + (" (stopped early)" if stop.is_set() else ""))
     with _SCR["lock"]:
         _SCR["running"] = False
+
+
+def movers():
+    """S&P 500 quotes for Markets > MOVERS and EARNINGS: the screener's batch quote (50 symbols a
+    call), refreshed every 90 seconds rather than 15 minutes because movers are about right now."""
+    hold = universe().get("holdings") or []
+    qs = screen_quotes([h["sym"] for h in hold], ttl=90)
+    rows = [{"sym": h["sym"], "name": h.get("name"), "sector": h.get("sector"), **qs[h["sym"]]} for h in hold if qs.get(h["sym"])]
+    if hold and not rows:
+        raise Upstream("Yahoo Finance returned no S&P 500 quotes")
+    return {"rows": rows, "total": len(hold), "asOf": int(time.time())}
 
 
 def screen():
@@ -2234,6 +2357,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/long": lambda: weekly_many(need(sym_list("syms", 80), "missing syms")),
                 "/api/earnings": lambda: earnings(sym()),
                 "/api/screen": screen,
+                "/api/movers": movers,
+                "/api/article": lambda: article(need((qs.get("url") or "").strip()[:2000], "missing url")),
             }
             if path not in routes:
                 return self.send(404, {"error": "unknown endpoint"})

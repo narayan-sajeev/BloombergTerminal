@@ -1,6 +1,6 @@
 // Markets > SCREENER: filter and sort the S&P 500 by valuation, growth, profitability, income and analyst views.
 import React, { useState, useEffect, useMemo } from 'react';
-import { api, isLive } from '../lib/data.js';
+import { api, cachedApi, isLive } from '../lib/data.js';
 import { fx, fpct, frac, fbig, fmult, cls } from '../lib/format.js';
 import { Head, Seg, Note, Empty, Loading } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
@@ -69,8 +69,10 @@ export function SCRView({ onPick }) {
   useEffect(() => {
     if (!live) return undefined;
     let on = true;
-    const load = () => api('/api/screen', 120000).then((j) => { if (on) { setData(j); setErr(null); } }).catch((e) => on && setErr(e.message));
-    load();
+    // first load can use what the background prefetch already fetched; later refreshes go to the server
+    let first = true;
+    const load = () => (first ? cachedApi('/api/screen', 60e3, 120000) : api('/api/screen', 120000)).then((j) => { if (on) { setData(j); setErr(null); } }).catch((e) => on && setErr(e.message));
+    load(); first = false;
     const id = setInterval(load, running ? 4000 : 60000);
     return () => { on = false; clearInterval(id); };
   }, [live, running]);

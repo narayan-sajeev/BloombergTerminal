@@ -1,4 +1,4 @@
-// Pure analytics: indicators, backtests, option math and portfolio risk.
+// Pure analytics: returns, option math and long-horizon performance.
 // No DOM or network access, so everything here is unit-tested in tests/analytics.test.mjs.
 
 export const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
@@ -34,95 +34,9 @@ export function quantile(sorted, q) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-// ---------------------------------------------------------------- indicators
-export function sma(a, n) {
-  const o = new Array(a.length).fill(null);
-  let s = 0;
-  for (let i = 0; i < a.length; i++) {
-    s += a[i];
-    if (i >= n) s -= a[i - n];
-    if (i >= n - 1) o[i] = s / n;
-  }
-  return o;
-}
-
-export function ema(a, n) {
-  const k = 2 / (n + 1), o = new Array(a.length);
-  let e = a[0];
-  for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[0]; o[i] = e; }
-  return o;
-}
-
-/** Wilder's RSI. */
-export function rsi(c, n = 14) {
-  const o = new Array(c.length).fill(null);
-  if (c.length <= n) return o;
-  let g = 0, l = 0;
-  for (let i = 1; i <= n; i++) { const d = c[i] - c[i - 1]; if (d > 0) g += d; else l -= d; }
-  g /= n; l /= n;
-  o[n] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
-  for (let i = n + 1; i < c.length; i++) {
-    const d = c[i] - c[i - 1];
-    g = (g * (n - 1) + Math.max(d, 0)) / n;
-    l = (l * (n - 1) + Math.max(-d, 0)) / n;
-    o[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
-  }
-  return o;
-}
-
-export function macd(c, fast = 12, slow = 26, signal = 9) {
-  const ef = ema(c, fast), es = ema(c, slow);
-  const line = c.map((_, i) => ef[i] - es[i]);
-  const sig = ema(line, signal);
-  return { line, signal: sig, hist: line.map((v, i) => v - sig[i]) };
-}
-
-/** Bollinger bands (population standard deviation, as conventionally drawn). */
-export function bollinger(c, n = 20, k = 2) {
-  const mid = sma(c, n), up = new Array(c.length).fill(null), lo = new Array(c.length).fill(null);
-  for (let i = n - 1; i < c.length; i++) {
-    let s = 0;
-    for (let j = i - n + 1; j <= i; j++) s += (c[j] - mid[i]) ** 2;
-    const sd = Math.sqrt(s / n);
-    up[i] = mid[i] + k * sd; lo[i] = mid[i] - k * sd;
-  }
-  return { mid, up, lo };
-}
-
 // ---------------------------------------------------------------- returns
 export const simpleReturns = (c) => c.slice(1).map((v, i) => v / c[i] - 1);
 export const logReturns = (c) => c.slice(1).map((v, i) => Math.log(v / c[i]));
-
-/** Align several bar series on the dates they share. Returns closes[k][i] per series. */
-export function alignCloses(barsList, field = 'c') {
-  if (!barsList.length) return { dates: [], closes: [] };
-  const maps = barsList.map((b) => new Map(b.map((x) => [x.t, x[field] ?? x.c])));
-  const dates = barsList[0].map((x) => x.t).filter((d) => maps.every((m) => m.has(d)));
-  return { dates, closes: maps.map((m) => dates.map((d) => m.get(d))) };
-}
-
-export function maxDrawdown(eq) {
-  let pk = -Infinity, mdd = 0;
-  const dd = eq.map((v) => { pk = Math.max(pk, v); const d = v / pk - 1; mdd = Math.min(mdd, d); return d; });
-  return { mdd, dd };
-}
-
-/** Performance summary of daily returns r with equity curve eq (eq[0] = start value). */
-export function perf(r, eq, rf = 0) {
-  const n = r.length, end = eq[eq.length - 1] / eq[0], yrs = n / 252;
-  const cagr = yrs > 0 ? Math.pow(Math.max(end, 1e-9), 1 / yrs) - 1 : 0;
-  const mu = mean(r), sd = std(r), rfd = rf / 252;
-  const ds = Math.sqrt(r.reduce((a, x) => a + Math.min(x - rfd, 0) ** 2, 0) / Math.max(1, n));
-  const { mdd, dd } = maxDrawdown(eq);
-  const srt = [...r].sort((a, b) => a - b), q5 = quantile(srt, 0.05);
-  const tail = srt.filter((x) => x <= q5);
-  return {
-    tot: (end - 1) * 100, cagr: cagr * 100, vol: sd * Math.sqrt(252) * 100,
-    sharpe: sd ? ((mu - rfd) / sd) * Math.sqrt(252) : 0, sortino: ds ? ((mu - rfd) / ds) * Math.sqrt(252) : 0,
-    mdd: mdd * 100, calmar: mdd ? cagr / Math.abs(mdd) : 0, var95: -q5 * 100, cvar95: -mean(tail) * 100,
-    dd: dd.map((x) => x * 100), end: end * 1e4,
-  };
-}
 
 /** Calendar-year returns; the first year is flagged partial when history starts mid-year. */
 export function calendarReturns(bars, field = 'c') {
@@ -142,90 +56,6 @@ export function calendarReturns(bars, field = 'c') {
 
 export const cagr = (first, last, years) =>
   first > 0 && last > 0 && years > 0 ? Math.pow(last / first, 1 / years) - 1 : null;
-
-// ---------------------------------------------------------------- strategies & backtest
-export const STRATS = {
-  SMA: { label: 'SMA crossover', params: [['fast', 50], ['slow', 200]],
-    desc: (p) => `long while SMA${p.fast} > SMA${p.slow}` },
-  RSI: { label: 'RSI mean reversion', params: [['n', 14], ['lo', 30], ['hi', 70]],
-    desc: (p) => `buy when RSI${p.n} < ${p.lo}, sell when > ${p.hi}` },
-  MACD: { label: 'MACD crossover', params: [['fast', 12], ['slow', 26], ['signal', 9]],
-    desc: (p) => `long while MACD(${p.fast},${p.slow}) > signal(${p.signal})` },
-};
-
-export const defaultParams = (s) => Object.fromEntries(STRATS[s].params);
-
-export function validateParams(s, p) {
-  const bad = (m) => { throw new Error(m); };
-  for (const [k] of STRATS[s].params) if (!(p[k] > 0) || !Number.isInteger(p[k])) bad(`${s} ${k} must be a positive whole number`);
-  if (s === 'SMA' && p.fast >= p.slow) bad('SMA fast period must be shorter than slow');
-  if (s === 'MACD' && p.fast >= p.slow) bad('MACD fast period must be shorter than slow');
-  if (s === 'RSI' && !(p.lo < p.hi && p.hi < 100)) bad('RSI thresholds must satisfy lo < hi < 100');
-  return p;
-}
-
-/** Long/flat position decided at each close (1 = long). */
-export function positions(c, s, p) {
-  const n = c.length, pos = new Array(n).fill(0);
-  let warm, state = '';
-  if (s === 'SMA') {
-    const a = sma(c, p.fast), b = sma(c, p.slow);
-    warm = p.slow - 1;
-    for (let i = warm; i < n; i++) pos[i] = a[i] > b[i] ? 1 : 0;
-    if (a[n - 1] != null) state = `SMA${p.fast} ${a[n - 1].toFixed(2)} ${a[n - 1] > b[n - 1] ? '>' : '<'} SMA${p.slow} ${b[n - 1].toFixed(2)}`;
-  } else if (s === 'RSI') {
-    const r = rsi(c, p.n);
-    warm = p.n;
-    let st = 0;
-    for (let i = warm; i < n; i++) {
-      if (!st && r[i] < p.lo) st = 1; else if (st && r[i] > p.hi) st = 0;
-      pos[i] = st;
-    }
-    state = r[n - 1] != null ? `RSI${p.n} ${r[n - 1].toFixed(1)}` : '';
-  } else {
-    const m = macd(c, p.fast, p.slow, p.signal);
-    warm = p.slow + p.signal;
-    for (let i = warm; i < n; i++) pos[i] = m.line[i] > m.signal[i] ? 1 : 0;
-    state = `MACD ${m.line[n - 1].toFixed(3)} vs signal ${m.signal[n - 1].toFixed(3)}`;
-  }
-  return { pos, warm, state };
-}
-
-/**
- * Long/flat backtest. The position chosen at close t earns the return from t to t+1
- * (no look-ahead). `cost` is charged on each position change, as a fraction of equity.
- * Uses dividend-adjusted closes (bar.ac) when present, so returns are total returns.
- */
-export function backtest(bars, s, p, cost = 0.0005) {
-  const adj = bars.some((b) => b.ac != null);
-  const c = bars.map((b) => b.ac ?? b.c), n = c.length;
-  const { pos, warm, state } = positions(c, s, p);
-  if (n - warm < 60) return null;
-  const dates = [bars[warm].t], eqS = [1], eqB = [1], rS = [], rB = [];
-  let es = 1, eb = 1, held = pos[warm], trades = 0, wins = 0, closed = 0, entry = null;
-  let entryCost = 0;
-  if (held) { trades++; entryCost = cost; entry = 1 - cost; }
-  for (let i = warm + 1; i < n; i++) {
-    const r = c[i] / c[i - 1] - 1, before = es;
-    es *= (1 - entryCost) * (1 + held * r); eb *= 1 + r; entryCost = 0;
-    const np = pos[i];
-    if (np !== held) {
-      es *= 1 - cost;
-      if (np === 1) { trades++; entry = es; } else { closed++; if (es > entry) wins++; entry = null; }
-      held = np;
-    }
-    rS.push(es / before - 1); rB.push(r); eqS.push(es); eqB.push(eb); dates.push(bars[i].t);
-  }
-  if (held && entry != null) { closed++; if (es > entry) wins++; }
-  const S = perf(rS, eqS), B = perf(rB, eqB);
-  const last = pos[n - 1], prev = pos[n - 2];
-  S.win = closed ? (wins / closed) * 100 : null; S.trades = trades;
-  S.exposure = (pos.slice(warm).reduce((a, x) => a + x, 0) / (n - warm)) * 100;
-  S.signal = last !== prev ? (last ? 'BUY' : 'SELL') : last ? 'LONG' : 'FLAT';
-  B.win = (rB.filter((x) => x > 0).length / rB.length) * 100; B.trades = 1; B.exposure = 100; B.signal = 'LONG';
-  return { S, B, dates, cumS: eqS.map((v) => (v - 1) * 100), cumB: eqB.map((v) => (v - 1) * 100), state,
-    from: dates[0], to: dates[dates.length - 1], adjusted: adj, pos: pos.slice(warm) };
-}
 
 // ---------------------------------------------------------------- options
 export function normCdf(x) {
@@ -313,52 +143,6 @@ export function skew25(rows, S, T, r, q) {
 }
 
 export const expectedMove = (S, ivPct, days) => (S > 0 && ivPct > 0 && days > 0 ? S * (ivPct / 100) * Math.sqrt(days / 365) : null);
-
-// ---------------------------------------------------------------- portfolio risk
-/**
- * Risk of a long-only portfolio from aligned daily simple returns.
- * R[k][t] holdings returns, bench[t] benchmark returns, values[k] current market values.
- * Risk contributions use the Euler decomposition of volatility and sum to 1.
- */
-export function portfolioRisk({ syms, values, R, bench, dates, rf = 0 }) {
-  const V = values.reduce((a, b) => a + b, 0), k = syms.length, T = bench.length;
-  const w = values.map((v) => v / V);
-  const p = Array.from({ length: T }, (_, t) => R.reduce((a, r, i) => a + w[i] * r[t], 0));
-  const m = R.map((r) => mean(r));
-  const cov = R.map((ri, i) => R.map((rj, j) => {
-    let s = 0;
-    for (let t = 0; t < T; t++) s += (ri[t] - m[i]) * (rj[t] - m[j]);
-    return s / (T - 1);
-  }));
-  const sw = cov.map((row) => row.reduce((a, c, j) => a + c * w[j], 0));
-  const varP = w.reduce((a, wi, i) => a + wi * sw[i], 0), sdP = Math.sqrt(varP);
-  const srt = [...p].sort((a, b) => a - b), q5 = quantile(srt, 0.05), q1 = quantile(srt, 0.01);
-  const cvar = -mean(srt.filter((x) => x <= q5));
-  const eq = [1]; for (const x of p) eq.push(eq[eq.length - 1] * (1 + x));
-  let worst5 = { ret: Infinity, end: null };
-  for (let t = 4; t < T; t++) {
-    let g = 1; for (let j = t - 4; j <= t; j++) g *= 1 + p[j];
-    if (g - 1 < worst5.ret) worst5 = { ret: g - 1, end: dates[t + 1] };
-  }
-  let wd = 0; for (let t = 1; t < T; t++) if (p[t] < p[wd]) wd = t;
-  const bP = beta(p, bench);
-  const pairs = [];
-  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) pairs.push(pearson(R[i], R[j]));
-  return {
-    value: V, n: T, weights: w,
-    vol: sdP * Math.sqrt(252), beta: bP, te: std(p.map((x, t) => x - bench[t])) * Math.sqrt(252),
-    ret: eq[eq.length - 1] - 1, benchRet: bench.reduce((a, x) => a * (1 + x), 1) - 1,
-    sharpe: sdP ? (mean(p) * 252 - rf) / (sdP * Math.sqrt(252)) : null,
-    mdd: maxDrawdown(eq).mdd,
-    var95: -q5, var99: -q1, cvar95: cvar, pvar95: 1.6449 * sdP - mean(p),
-    worstDay: { ret: p[wd], date: dates[wd + 1] }, worst5,
-    avgCorr: pairs.length ? mean(pairs.filter(Number.isFinite)) : null,
-    holdings: syms.map((s, i) => ({
-      sym: s, weight: w[i], value: values[i], vol: std(R[i]) * Math.sqrt(252), beta: beta(R[i], bench),
-      contrib: varP ? (w[i] * sw[i]) / varP : 0, corr: pearson(R[i], p),
-    })),
-  };
-}
 
 // ---------------------------------------------------------------- long-horizon performance (funds and comparisons)
 // A "series" is [{t: 'YYYY-MM-DD', v: number}] in date order, normally dividend-adjusted closes.

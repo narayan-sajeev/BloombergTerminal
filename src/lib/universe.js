@@ -4,23 +4,25 @@ export const TFS = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', '10Y'
 // Everything here is a deliberate choice; the reasoning is shown in the UI next to each list.
 
 /** Pane 1: one headline benchmark per region, then rates, FX, commodities and crypto. */
+/**
+ * The watchlist: the U.S. headline indices (and the VIX), then today's biggest S&P 500 movers (added
+ * live in the watchlist pane, not listed here), then the main overseas indices. Rates, currencies,
+ * commodities and crypto live on the MACRO screen, and funds on ETFS, so they aren't repeated here.
+ */
 export const WATCH = [
-  { g: 'US EQUITY', syms: ['^GSPC', '^DJI', '^IXIC', '^RUT', '^VIX'] },
-  { g: 'EUROPE', syms: ['^STOXX50E', '^FTSE', '^GDAXI'] },
-  { g: 'ASIA-PACIFIC', syms: ['^N225', '^HSI'] },
-  { g: 'RATES & FX', syms: ['^TNX', 'DX-Y.NYB', 'EURUSD=X', 'USDJPY=X'] },
-  { g: 'COMMODITIES & CRYPTO', syms: ['GC=F', 'CL=F', 'BTC-USD'] },
+  { g: 'US INDICES', syms: ['^GSPC', '^DJI', '^IXIC', '^RUT', '^VIX'] },
+  { g: 'GLOBAL INDICES', syms: ['^STOXX50E', '^FTSE', '^GDAXI', '^N225', '^HSI'], after: true },
 ];
-/** How many of the largest ETFs (by assets under management) the watchlist shows. */
-export const WATCH_ETFS = 5;
+/** How many S&P 500 gainers and losers the watchlist shows. */
+export const WATCH_MOVERS = 4;
 export const WATCH_NOTE =
-  'Headline benchmark for each region, the U.S. 10-year yield, the dollar index, the two most traded dollar pairs, gold, WTI crude and bitcoin. ' +
-  'Below them: the largest fund of each of the five largest ETF themes (by total assets) and the ten largest S&P 500 companies by index weight.';
+  'U.S. headline indices and the VIX; today\'s biggest S&P 500 gainers and losers (refreshed every minute; click a heading for the full lists); ' +
+  'and the main European and Asian indices. Rates, currencies, commodities and crypto are on MACRO.';
 
-/** Benchmark used for beta, relative returns and the model portfolio comparison. */
+/** Benchmark used for beta, relative returns and comparisons. */
 export const BENCH = 'SPY';
 
-/** CORR default: one liquid ETF per major asset class. */
+/** One liquid ETF per major asset class (CORR compares the first six in Compare). */
 export const CROSS_ASSET = [
   ['SPY', 'US large cap'], ['QQQ', 'US growth'], ['IWM', 'US small cap'], ['EFA', 'Intl developed'],
   ['EEM', 'Emerging mkts'], ['TLT', '20Y+ Treasuries'], ['HYG', 'High yield'], ['GLD', 'Gold'],
@@ -63,8 +65,6 @@ export const ECO = [
   { g: 'GROWTH', id: 'UMCSENT', name: 'Consumer sentiment (UMich)', tf: 'level', unit: '' },
 ];
 
-/** Model portfolio: $100,000 across the ten largest S&P 500 companies, weighted by index weight. */
-export const MODEL = { n: 10, notional: 100000, lookback: 252 };
 
 /** Used only when the IVV holdings file is unavailable and in simulated mode. Approximate, dated. */
 export const FALLBACK_TOP = {
@@ -84,7 +84,7 @@ export const ALIAS = {
   SX5E: '^STOXX50E', UKX: '^FTSE', DAX: '^GDAXI', NKY: '^N225', HSI: '^HSI', TNX: '^TNX', US10Y: '^TNX',
   DXY: 'DX-Y.NYB', EURUSD: 'EURUSD=X', USDJPY: 'USDJPY=X', GBPUSD: 'GBPUSD=X', XAU: 'GC=F', GOLD: 'GC=F',
   WTI: 'CL=F', CL1: 'CL=F', BRENT: 'BZ=F', CO1: 'BZ=F', XAG: 'SI=F', SILVER: 'SI=F', NATGAS: 'NG=F', COPPER: 'HG=F',
-  ETHUSD: 'ETH-USD', USDCAD: 'USDCAD=X', AUDUSD: 'AUDUSD=X', USDCHF: 'USDCHF=X', USDCNY: 'USDCNY=X', BTCUSD: 'BTC-USD', 'BRK.B': 'BRK-B', BRKB: 'BRK-B', FB: 'META',
+  ETHUSD: 'ETH-USD', OIL: 'CL=F', CRUDE: 'CL=F', BITCOIN: 'BTC-USD', ETHEREUM: 'ETH-USD', USDCAD: 'USDCAD=X', AUDUSD: 'AUDUSD=X', USDCHF: 'USDCHF=X', USDCNY: 'USDCNY=X', BTCUSD: 'BTC-USD', 'BRK.B': 'BRK-B', BRKB: 'BRK-B', FB: 'META',
 };
 
 /**
@@ -206,6 +206,15 @@ export const ETF_ALL = Object.keys(ETF_INFO);
 // ---------------------------------------------------------------- cross-asset monitors
 /** inv: the Yahoo quote is units of the currency per U.S. dollar, so the currency's return is the inverse. */
 export const MONITORS = {
+  // MACRO > OVERVIEW: one row for each thing a macro check-in looks at. Rows marked 'rate' are yields,
+  // so their changes are shown in basis points rather than percent.
+  MOVW: { title: 'MACRO OVERVIEW', note: 'Treasury yields (changes in basis points), the dollar and major currencies vs USD, the main commodities, the largest crypto assets and equity volatility. Each tab has the full detail.', groups: [
+    ['TREASURY YIELDS', [['^IRX', '3-month T-bill', '%', false, 'rate'], ['^FVX', '5-year Treasury', '%', false, 'rate'], ['^TNX', '10-year Treasury', '%', false, 'rate'], ['^TYX', '30-year Treasury', '%', false, 'rate']]],
+    ['DOLLAR & FX', [['DX-Y.NYB', 'U.S. Dollar Index (DXY)', 'USD'], ['EURUSD=X', 'Euro', 'EUR/USD'], ['USDJPY=X', 'Japanese yen', 'USD/JPY', true], ['GBPUSD=X', 'British pound', 'GBP/USD']]],
+    ['COMMODITIES', [['CL=F', 'WTI crude oil', '$/bbl'], ['BZ=F', 'Brent crude oil', '$/bbl'], ['NG=F', 'Natural gas', '$/MMBtu'], ['GC=F', 'Gold', '$/oz'], ['HG=F', 'Copper', '$/lb']]],
+    ['CRYPTO', [['BTC-USD', 'Bitcoin', 'BTC'], ['ETH-USD', 'Ether', 'ETH']]],
+    ['VOLATILITY', [['^VIX', 'Cboe Volatility Index (VIX)', 'S&P 500']]],
+  ] },
   WEI: { title: 'WORLD EQUITY INDICES', note: 'The headline benchmark of each major market, in local currency (price return).', groups: [
     ['AMERICAS', [['^GSPC', 'S&P 500', 'US'], ['^DJI', 'Dow Jones', 'US'], ['^IXIC', 'Nasdaq Composite', 'US'], ['^RUT', 'Russell 2000', 'US'],
       ['^GSPTSE', 'S&P/TSX Composite', 'CA'], ['^MXX', 'S&P/BMV IPC', 'MX'], ['^BVSP', 'Ibovespa', 'BR']]],

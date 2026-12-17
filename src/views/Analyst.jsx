@@ -1,5 +1,5 @@
 // Street views for equities: ANR (analyst ratings and price targets), EE (earnings estimates and
-// surprises), HDS (institutional and insider ownership, short interest) and EVTS (earnings calendar).
+// surprises), HDS (institutional and insider ownership, short interest).
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { S, isLive, getMeta, getBars, quote, dps } from '../lib/data.js';
 import { ensureProfile, ensureProfiles, getProfile, RATING_LABEL } from '../lib/funds.js';
@@ -168,46 +168,6 @@ export function HDSView({ sym, tick }) {
       {tbl('TOP INSTITUTIONAL HOLDERS (13F)', h.inst)}
       {tbl('TOP MUTUAL FUND HOLDERS', h.funds)}
       <Note>Ownership from Yahoo Finance, compiled from 13F and fund filings, which lag by up to a quarter. Short interest is reported twice a month.{SIMNOTE(p)} For insider transactions run INS {sym}.</Note>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- EVTS
-export function EVTSView({ syms, onPick, tick }) {
-  const st = useAsync(() => ensureProfiles(syms.filter((s) => getMeta(s).type === 'EQUITY')), [syms.join(',')]);
-  const rows = useMemo(() => {
-    if (st.loading) return [];
-    const today = new Date().toISOString().slice(0, 10), out = [];
-    for (const s of syms) {
-      const p = getProfile(s), e = p && p.estimates && p.estimates.next;
-      if (!e) continue;
-      const a = p.analyst;
-      if (e.earnings && e.earnings[0] && e.earnings[0] >= today) out.push({ date: e.earnings[0], sym: s, ev: 'EARNINGS', est: e.epsAvg, rev: e.revAvg, range: e.earnings[1] && e.earnings[1] !== e.earnings[0] ? e.earnings[1] : null, rating: a && a.mean });
-      if (e.exDiv && e.exDiv >= today) out.push({ date: e.exDiv, sym: s, ev: 'EX-DIVIDEND' });
-    }
-    return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.sym < b.sym ? -1 : 1));
-  }, [st.loading, syms.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
-  EXP.view = () => ({ name: 'EVTS', header: ['date', 'ticker', 'event', 'eps_estimate', 'revenue_estimate'], rows: rows.map((r) => [r.date, r.sym, r.ev, r.est, r.rev]) });
-  if (st.loading) return <Loading what="EVENT CALENDAR" />;
-  const missing = syms.filter((s) => getMeta(s).type === 'EQUITY' && !getProfile(s));
-  let lastWeek = null;
-  return (
-    <div>
-      <Head title="EARNINGS & DIVIDEND CALENDAR"><span className="mut">Your portfolio holdings and the ten largest S&P 500 companies</span></Head>
-      {!rows.length ? <Empty msg="No upcoming events found." /> : (
-        <div className="tsc"><table className="t">
-          <thead><tr><th className="l">DATE</th><th>IN</th><th className="l">TICKER</th><th className="l">COMPANY</th><th className="l">EVENT</th><th>EPS EST</th><th>REVENUE EST</th><th>CONSENSUS</th></tr></thead>
-          <tbody>{rows.map((r, i) => {
-            const wk = r.date.slice(0, 8) + String(Math.floor((+r.date.slice(8)) / 7));
-            const sep = wk !== lastWeek; lastWeek = wk;
-            const d = Math.round((Date.parse(r.date) - Date.now()) / 864e5);
-            return <tr key={i} className={'click' + (sep && i ? ' sepr' : '')} onClick={() => onPick(r.sym, r.ev === 'EARNINGS' ? 'EE' : 'DVD')}>
-              <td className="l w">{dateLabel(r.date)}{r.range ? <span className="mut"> – {dateLabel(r.range)}</span> : ''}</td><td className="dim">{d <= 0 ? 'today' : d + 'd'}</td>
-              <td className="l amb">{r.sym}</td><td className="l dim ell" style={{ maxWidth: 200 }}>{getMeta(r.sym).name}</td><td className={'l ' + (r.ev === 'EARNINGS' ? 'w' : 'dim')}>{r.ev}</td>
-              <td>{r.est != null ? '$' + r.est.toFixed(2) : ''}</td><td>{r.rev ? '$' + fbig(r.rev, 1) : ''}</td><td className="dim">{r.rating ? RATING_LABEL(r.rating) : ''}</td></tr>;
-          })}</tbody>
-        </table></div>)}
-      <Note>Dates from Yahoo Finance; companies confirm earnings dates a few weeks ahead, so far-off dates are estimates (a date range means unconfirmed).{missing.length ? ` No data for ${missing.join(', ')}.` : ''}{!isLive() ? ' Simulated dates.' : ''} Click an event for estimates or dividend history.</Note>
     </div>
   );
 }

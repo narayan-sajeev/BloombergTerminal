@@ -154,23 +154,26 @@ export function Canvas({ draw, onClick, minH, onPan }) {
  * (another security or period) jumps back to the latest data. perWidth: how many points one
  * chart-width of scrolling moves (defaults to the window length).
  */
-export function usePan(len, total, resetKey, perWidth = len) {
+export function usePan(len, total, resetKey, perWidth = len, onEdge = null) {
   const [st, setSt] = useState({ key: resetKey, pan: 0 });
   const f = useRef(0);
   const max = Math.max(0, total - len);
   const pan = st.key === resetKey ? Math.min(st.pan, max) : 0;
   if (st.key !== resetKey) f.current = 0;
-  const lim = useRef({ len: perWidth, max, key: resetKey }); lim.current = { len: perWidth, max, key: resetKey };
+  const lim = useRef({}); lim.current = { len: perWidth, max, key: resetKey, onEdge };
   const onPan = useCallback((dx, w) => {
-    const { len: L, max: M, key } = lim.current;
-    if (M <= 0 || w <= 0) return;
+    const { len: L, max: M, key, onEdge: edge } = lim.current;
+    if (w <= 0) return;
     // scrolling right moves forward in time (toward the latest data)
-    f.current = Math.max(0, Math.min(M, f.current - (dx * L) / w));
+    const want = f.current - (dx * L) / w;
+    if (want > M && edge) edge(); // trying to go further back than the data loaded: ask for more
+    if (M <= 0) return;
+    f.current = Math.max(0, Math.min(M, want));
     const p = Math.round(f.current);
     setSt((s) => (s.key === key && s.pan === p ? s : { key, pan: p }));
   }, []);
   const reset = useCallback(() => { f.current = 0; setSt({ key: lim.current.key, pan: 0 }); }, []);
-  return { pan, onPan: max > 0 ? onPan : undefined, reset };
+  return { pan, onPan: max > 0 || onEdge ? onPan : undefined, reset };
 }
 
 export function Pane({ n, title, ctx, right, act, onFocus, sub, cls, children }) {

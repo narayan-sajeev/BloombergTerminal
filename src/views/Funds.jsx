@@ -83,6 +83,24 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
   const toggle = (s) => setSel((x) => (x.includes(s) ? x.filter((y) => y !== s) : [...x, s].slice(-6)));
   const flip = (name) => setOpen((x) => (x.includes(name) ? x.filter((y) => y !== name) : [...x, name]));
   const chartRows = rows.slice(0, CHART_MAX);
+  // Charts are only offered when at least two funds have the history to fill them (the crypto tab's
+  // funds are a year or two old, so it gets no 3Y risk/return, no quilt, no long growth chart).
+  const avail = useMemo(() => {
+    const yrsOf = (r) => (r.pts && r.pts.length > 1 ? (Date.parse(r.pts[r.pts.length - 1].t) - Date.parse(r.pts[0].t)) / (365.25 * 864e5) : 0);
+    const enough = (y) => chartRows.filter((r) => yrsOf(r) >= y).length >= 2;
+    const Y = new Date().getUTCFullYear();
+    let quiltYears = 0;
+    for (let y = Y - 10; y < Y; y++) if (chartRows.filter((r) => r.pts && r.pts[0].t <= `${y}-01-10`).length >= 2) quiltYears++;
+    return {
+      scatter: ['1Y', '3Y', '5Y', '10Y'].filter((p) => chartRows.filter((r) => r.m && r.m.length >= parseInt(p, 10) * 12).length >= 2),
+      growth: ['20Y', '10Y', '5Y', '3Y', '1Y'].filter((p) => enough(parseInt(p, 10))),
+      quilt: quiltYears >= 2,
+      anyGrowth: chartRows.filter((r) => r.pts && r.pts.length > 4).length >= 2,
+    };
+  }, [chartRows]);
+  const modes = ['TABLE', ...(avail.scatter.length ? ['RISK/RETURN'] : []), ...(avail.quilt ? ['QUILT'] : []), ...(avail.anyGrowth ? ['GROWTH'] : [])];
+  const modeE = modes.includes(mode) ? mode : 'TABLE';
+  const perE = avail.scatter.includes(per) ? per : avail.scatter[avail.scatter.length - 1];
   EXP.view = () => ({ name: 'ETF_THEMES_' + tab.replace(/\W+/g, '_'), header: ['theme', 'fund', 'name', ...COLS.map((c) => c[1])], rows: rows.map((r) => [r.theme, r.sym, r.name, ...COLS.map((c) => r[c[0]])]) });
 
   const cells = (r) => COLS.map(([k, , f, , , isRet]) => <td key={k} className={isRet ? cls(r[k]) : k === 'tsize' ? 'dim' : ''} style={isRet && r[k] != null ? { background: heat(r[k] / (k === 'r1d' ? 0.03 : k === 'r1m' ? 0.1 : 0.3)) } : null}>{f(r[k], r)}</td>);
@@ -90,7 +108,7 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
   let body;
   if (st.loading) body = <Loading what="FUND DATA (one-time download of full histories)" />;
   else if (st.err) body = <Empty msg={'Could not load funds: ' + st.err} />;
-  else if (mode === 'TABLE') body = (
+  else if (modeE === 'TABLE') body = (
     <div className="tsc"><table className="t">
       <thead><tr><th className="l">✓</th><th className="l">THEME</th><th className="l">LARGEST FUND</th><th className="l" title="Other funds with the same exposure, largest first: click to show them">ALSO</th>
         {COLS.map(([k, l, , d, tip]) => <th key={k} className="click" title={(tip || '') + ' · click to sort'} onClick={() => setSort((x) => (x && x[0] === k ? [k, -x[1]] : [k, d || -1]))}>{l}{sort && sort[0] === k ? (sort[1] > 0 ? ' ▲' : ' ▼') : ''}</th>)}</tr></thead>
@@ -116,18 +134,18 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
       })}</tbody>
     </table></div>
   );
-  else if (mode === 'RISK/RETURN') body = <Scatter rows={chartRows} per={per} setPer={setPer} rf={rf} onPick={onPick} />;
-  else if (mode === 'QUILT') body = <Quilt rows={chartRows} onPick={onPick} />;
-  else body = <GrowthMany rows={chartRows} />;
+  else if (modeE === 'RISK/RETURN') body = <Scatter rows={chartRows} per={perE} setPer={setPer} opts={avail.scatter} rf={rf} onPick={onPick} />;
+  else if (modeE === 'QUILT') body = <Quilt rows={chartRows} onPick={onPick} />;
+  else body = <GrowthMany rows={chartRows} opts={avail.growth} />;
 
   const src = S.etfdb ? 'ETF Database (each ETF\'s own assets), else Yahoo' : 'Yahoo';
   return (
     <div className="fill">
       <Head title="ETF THEMES" right={<>
         {sel.length > 0 && <><button className="btn on" onClick={() => onCmd('COMP ' + sel.join(' '))}>COMPARE {sel.length} ▸</button><button className="btn" onClick={() => setSel([])}>CLEAR</button></>}
-        <Seg opts={['TABLE', 'RISK/RETURN', 'QUILT', 'GROWTH']} val={mode} set={setMode} />
+        {modes.length > 1 && <Seg opts={modes} val={modeE} set={setMode} />}
       </>}>
-        <span className="mut">One row per investment exposure, represented by its largest fund; themes ranked by total assets{mode !== 'TABLE' && rows.length > CHART_MAX ? ` (charts show the ${CHART_MAX} largest)` : ''}</span>
+        <span className="mut">One row per investment exposure, represented by its largest fund; themes ranked by total assets{modeE !== 'TABLE' && rows.length > CHART_MAX ? ` (charts show the ${CHART_MAX} largest)` : ''}</span>
       </Head>
       <div className="sub"><Seg opts={ETF_TABS} val={tab} set={(t) => { setTab(t); setSort(null); }} /></div>
       {body}
@@ -137,7 +155,7 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
   );
 }
 
-function Scatter({ rows, per, setPer, rf, onPick }) {
+function Scatter({ rows, per, setPer, opts, rf, onPick }) {
   const years = { '1Y': 1, '3Y': 3, '5Y': 5, '10Y': 10 }[per];
   const pts = useMemo(() => {
     const bm = weeklySeries(BENCH) ? monthlyReturns(weeklySeries(BENCH)) : null;
@@ -156,7 +174,7 @@ function Scatter({ rows, per, setPer, rf, onPick }) {
   const missing = rows.filter((r) => !r.m || r.m.length < years * 12).map((r) => r.sym);
   return (
     <div className="fill">
-      <div className="sub"><span className="mut">RISK vs RETURN over</span><Seg opts={['1Y', '3Y', '5Y', '10Y']} val={per} set={setPer} /><span className="sp" />{missing.length > 0 && <span className="mut">not enough history: {missing.join(' ')}</span>}</div>
+      <div className="sub"><span className="mut">RISK vs RETURN over</span><Seg opts={opts} val={per} set={setPer} /><span className="sp" />{missing.length > 0 && <span className="mut">not enough history: {missing.join(' ')}</span>}</div>
       <Canvas draw={draw} onClick={(e, hv) => { if (!hv) return; }} minH={260} />
       <div className="tsc"><table className="t">
         <thead><tr><th className="l">RANKED BY SHARPE ({per})</th><th>RETURN</th><th>VOL</th><th>SHARPE</th><th>SORTINO</th><th>MAX DD</th><th>BETA</th><th>UP CAPTURE</th><th>DOWN CAPTURE</th></tr></thead>
@@ -199,8 +217,9 @@ function Quilt({ rows, onPick }) {
   );
 }
 
-function GrowthMany({ rows }) {
-  const [per, setPer] = useState('MAX'), [log, setLog] = useState(true);
+function GrowthMany({ rows, opts }) {
+  const [per0, setPer] = useState('MAX'), [log, setLog] = useState(false);
+  const per = per0 === 'MAX' || opts.includes(per0) ? per0 : 'MAX';
   const g = useMemo(() => {
     const have = rows.filter((r) => r.pts);
     if (!have.length) return null;
@@ -214,7 +233,7 @@ function GrowthMany({ rows }) {
   const draw = useCallback((ctx, W, H, hv) => g && drawLines(ctx, W, H, hv, { x: g.dates, log, yFmt: (v) => '$' + fbig(v, 1), series: g.series, title: 'GROWTH OF $10,000 (total return)' }), [g, log]);
   return (
     <div className="fill">
-      <div className="sub"><Seg opts={[['MAX', 'COMMON HISTORY'], '20Y', '10Y', '5Y', '3Y', '1Y']} val={per} set={setPer} /><Seg opts={[[true, 'LOG'], [false, 'LINEAR']]} val={log} set={setLog} />{g && g.dates.length > 0 && <span className="mut">from {dateLabel(g.dates[0])}</span>}<span className="sp" />{g && g.excluded.length > 0 && <span className="mut">younger than {per}, left out: {g.excluded.join(' ')}</span>}</div>
+      <div className="sub"><Seg opts={[['MAX', 'COMMON HISTORY'], ...opts]} val={per} set={setPer} /><Seg opts={[[false, 'LINEAR'], [true, 'LOG']]} val={log} set={setLog} title="Linear by default; log scale shows equal % moves as equal heights, useful over long periods" />{g && g.dates.length > 0 && <span className="mut">from {dateLabel(g.dates[0])}</span>}<span className="sp" />{g && g.excluded.length > 0 && <span className="mut">younger than {per}, left out: {g.excluded.join(' ')}</span>}</div>
       <Canvas draw={draw} minH={240} />
     </div>
   );
@@ -238,7 +257,7 @@ const TR_KEYS = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', '10Y', '15Y', '20Y',
 const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) return; if (bi < 0 || (dir > 0 ? v > vals[bi] : v < vals[bi])) bi = i; }); return vals.filter((v) => v != null).length > 1 ? bi : -1; };
 
 export function COMPView({ syms, tab0, note, onPick, tick }) {
-  const [tab, setTab] = useState(tab0 || 'SUMMARY'), [per, setPer] = useState('MAX'), [log, setLog] = useState(true), [roll, setRoll] = useState('3Y');
+  const [tab, setTab] = useState(tab0 || 'SUMMARY'), [per, setPer] = useState('MAX'), [log, setLog] = useState(false), [roll, setRoll] = useState('3Y');
   const st = useAsync(async () => {
     const all = [...new Set([...syms, BENCH])], errs = [];
     await Promise.all(all.map((s) => ensureMax(s).catch((e) => errs.push(`${s}: ${e.message}`))));
@@ -263,23 +282,35 @@ export function COMPView({ syms, tab0, note, onPick, tick }) {
 
   if (st.loading) return <Loading what={`FULL HISTORIES FOR ${syms.join(', ')}`} />;
   if (!D) return <Empty msg={'Could not load: ' + (st.err || '')} />;
+  // Only offer what the common history can actually fill: no 10Y view of a 3-year-old fund, no
+  // calendar-year chart without a full year, no holdings for stocks, no valuation for funds.
+  const yrs = yearsBetween(D.common, D.last), lastY = +D.last.slice(0, 4);
+  const perOpts = [['MAX', 'COMMON HISTORY'], ...['20Y', '10Y', '5Y', '3Y', '1Y'].filter((p) => yrs >= parseInt(p, 10) * 0.98)];
+  const rollOpts = ['1Y', '3Y', '5Y', '10Y'].filter((w) => yrs >= parseInt(w, 10) + 0.5);
+  const tabs = COMP_TABS.filter((t) => (t === 'ANNUAL' ? D.common <= `${lastY - 1}-01-15`
+    : t === 'ROLLING' ? rollOpts.length > 0
+      : t === 'HOLDINGS' ? syms.some((x) => getProfile(x) && getProfile(x).fund)
+        : t === 'VALUATION' ? syms.some((x) => getMeta(x).type === 'EQUITY') : true));
+  // a choice that no longer applies falls back to one that does (a longer period would equal MAX anyway)
+  const tabE = tabs.includes(tab) ? tab : 'SUMMARY', perE = perOpts.some((o) => (Array.isArray(o) ? o[0] : o) === per) ? per : 'MAX';
+  const rollE = rollOpts.includes(roll) ? roll : rollOpts[rollOpts.length - 1];
   const head = (
     <>
-      <Head title="COMPARE" right={<Seg opts={COMP_TABS} val={tab} set={setTab} />}>
+      <Head title="COMPARE" right={<Seg opts={tabs} val={tabE} set={setTab} />}>
         {syms.map((s, i) => <span key={s} className="click" onClick={() => onPick(s, 'DES')}><span style={{ color: PAL(i) }}>■</span> <b className="amb">{s}</b> <span className="dim">{(ETF_INFO[s] && ETF_INFO[s].what) || String(getMeta(s).name).slice(0, 26)}</span></span>)}
       </Head>
-      {['SUMMARY', 'GROWTH', 'DRAWDOWN'].includes(tab) && <div className="sub"><span className="mut">{tab === 'SUMMARY' ? 'RISK STATISTICS OVER' : 'PERIOD'}</span><Seg opts={[['MAX', 'COMMON HISTORY'], '20Y', '10Y', '5Y', '3Y', '1Y']} val={per} set={setPer} />
+      {['SUMMARY', 'GROWTH', 'DRAWDOWN'].includes(tabE) && <div className="sub"><span className="mut">{tabE === 'SUMMARY' ? 'RISK STATISTICS OVER' : 'PERIOD'}</span>{perOpts.length > 1 && <Seg opts={perOpts} val={perE} set={setPer} />}
         <span className="mut">{dateLabel(D.start)} → {dateLabel(D.last)} ({yearsBetween(D.start, D.last).toFixed(1)} yrs){D.shortWindow ? ` · limited by the youngest fund (from ${dateLabel(D.common)})` : ''}</span>
-        {tab === 'GROWTH' && <><span className="sp" /><Seg opts={[[true, 'LOG'], [false, 'LINEAR']]} val={log} set={setLog} /></>}</div>}
+        {tabE === 'GROWTH' && <><span className="sp" /><Seg opts={[[false, 'LINEAR'], [true, 'LOG']]} val={log} set={setLog} title="Linear by default; log scale shows equal % moves as equal heights, useful over long periods" /></>}</div>}
     </>
   );
   let body;
-  if (tab === 'SUMMARY') body = <CompSummary syms={syms} D={D} />;
-  else if (tab === 'GROWTH') body = <CompGrowth syms={syms} D={D} log={log} />;
-  else if (tab === 'ANNUAL') body = <CompAnnual syms={syms} D={D} />;
-  else if (tab === 'ROLLING') body = <CompRolling syms={syms} D={D} roll={roll} setRoll={setRoll} />;
-  else if (tab === 'DRAWDOWN') body = <CompDrawdown syms={syms} D={D} />;
-  else if (tab === 'HOLDINGS') body = <CompHoldings syms={syms} onPick={onPick} />;
+  if (tabE === 'SUMMARY') body = <CompSummary syms={syms} D={D} />;
+  else if (tabE === 'GROWTH') body = <CompGrowth syms={syms} D={D} log={log} />;
+  else if (tabE === 'ANNUAL') body = <CompAnnual syms={syms} D={D} />;
+  else if (tabE === 'ROLLING') body = <CompRolling syms={syms} D={D} roll={rollE} setRoll={setRoll} opts={rollOpts} />;
+  else if (tabE === 'DRAWDOWN') body = <CompDrawdown syms={syms} D={D} />;
+  else if (tabE === 'HOLDINGS') body = <CompHoldings syms={syms} onPick={onPick} />;
   else body = syms.some((s) => getMeta(s).type === 'EQUITY') ? <RVView tickers={syms} note={note || 'Trailing valuation, margins, analyst upside and returns'} onPick={onPick} tick={tick} />
     : <Empty msg="Valuation (multiples, margins, analyst targets) applies to stocks. For funds, see SUMMARY and HOLDINGS." />;
   EXP.view = () => ({ name: 'COMP_' + syms.join('_'), header: ['metric', ...syms], rows: [
@@ -376,7 +407,7 @@ function CompAnnual({ syms, D }) {
   );
 }
 
-function CompRolling({ syms, D, roll, setRoll }) {
+function CompRolling({ syms, D, roll, setRoll, opts }) {
   const years = { '1Y': 1, '3Y': 3, '5Y': 5, '10Y': 10 }[roll];
   const g = useMemo(() => {
     const rs = syms.map((s) => rollingReturns(D.ser[s].filter((p) => p.t >= D.common), years));
@@ -387,7 +418,7 @@ function CompRolling({ syms, D, roll, setRoll }) {
   const med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
   return (
     <div className="fill">
-      <div className="sub"><span className="mut">WINDOW</span><Seg opts={['1Y', '3Y', '5Y', '10Y']} val={roll} set={setRoll} /></div>
+      <div className="sub"><span className="mut">WINDOW</span><Seg opts={opts} val={roll} set={setRoll} /></div>
       {g.dates.length < 3 ? <Empty msg={`Not enough common history for ${roll} rolling windows.`} /> : <Canvas draw={draw} minH={220} />}
       <div className="tsc"><table className="t"><thead><tr><th className="l">ROLLING {roll} (annualized)</th>{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
         {[['Latest', (v) => v[v.length - 1]], ['Median', med], ['Best', (v) => Math.max(...v)], ['Worst', (v) => Math.min(...v)], ['% of windows positive', (v) => v.filter((x) => x > 0).length / v.length, true]].map(([l, f, p]) => (
@@ -487,8 +518,9 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
   const shown = ann.slice(-12);
   const drawAnn = useCallback((ctx, W, H, hv) => drawBars(ctx, W, H, hv, { labels: shown.map((y) => String(y.year).slice(2) + (y.ytd ? '*' : '')), yFmt: (v) => v.toFixed(0) + '%',
     series: [{ name: sym, color: C.amber, v: shown.map((y) => y.ret * 100) }, ...(Object.keys(catAnn).length ? [{ name: 'CATEGORY', color: '#888', v: shown.map((y) => (catAnn[y.year] == null ? null : catAnn[y.year] * 100)) }] : []), { name: BENCH, color: C.white, v: shown.map((y) => (bAnn[y.year] == null ? null : bAnn[y.year] * 100)) }] }), [shown, sym]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [gLog, setGLog] = useState(false);
   const growth = useMemo(() => (pts ? pts.map((x) => x.v / pts[0].v * 1e4) : null), [pts && pts.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drawG = useCallback((ctx, W, H, hv) => pts && drawLines(ctx, W, H, hv, { x: pts.map((x) => x.t), log: true, legend: false, yFmt: (v) => '$' + fbig(v, 1), series: [{ name: sym, color: C.amber, v: growth, width: 1.4 }] }), [growth]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawG = useCallback((ctx, W, H, hv) => pts && drawLines(ctx, W, H, hv, { x: pts.map((x) => x.t), log: gLog, legend: false, yFmt: (v) => '$' + fbig(v, 1), series: [{ name: sym, color: C.amber, v: growth, width: 1.4 }] }), [growth, gLog]); // eslint-disable-line react-hooks/exhaustive-deps
   const yrsLive = pts ? yearsBetween(pts[0].t, pts[pts.length - 1].t) : null;
   EXP.view = () => ({ name: 'DES_' + sym, header: ['period', 'fund_ann', BENCH], rows: TR_KEYS.map((k) => [k, tr[k] ? annOr(tr[k]) : null, btr[k] ? annOr(btr[k]) : null]) });
 
@@ -538,7 +570,7 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
           <div className="kvh">TOP HOLDINGS {fund && fund.holdings.length ? `· ${frac(fund.holdings.reduce((a, h) => a + h.w, 0), 1)} of assets` : ''}</div>
           {fund && fund.holdings.length ? <div className="tsc"><table className="t"><tbody>{fund.holdings.map((h, k) => (
             <tr key={k} className={h.sym ? 'click' : ''} onClick={() => h.sym && onPick(h.sym)}><td className="l amb">{h.sym || ''}</td><td className="l dim ell" style={{ maxWidth: 160 }}>{h.name}</td><td>{frac(h.w, 2)}</td></tr>))}</tbody></table></div> : <div className="mut">{fund ? 'Not published' : '—'}</div>}
-          <div className="kvh">GROWTH OF $10K SINCE INCEPTION (log)</div>
+          <div className="kvh" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>GROWTH OF $10K SINCE INCEPTION<span className="sp" /><button className={'btn' + (gLog ? ' on' : '')} onClick={() => setGLog((v) => !v)} title="Log scale: equal % moves as equal heights">LOG</button></div>
           {pts && <Canvas draw={drawG} minH={110} />}
         </div>
       </div>

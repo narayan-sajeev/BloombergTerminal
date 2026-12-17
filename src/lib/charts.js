@@ -5,7 +5,7 @@ export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const C = {
   amber: '#FB8B1E', white: '#FFFFFF', gray: '#666666', up: '#00E64D', dn: '#FF2B2B', grid: '#161616', axis: '#333333',
-  s50: '#33CCFF', s200: '#CC66FF', bb: '#8A8A8A', series: ['#FB8B1E', '#FFFFFF', '#33CCFF', '#CC66FF', '#FFD34D', '#66E0A3'],
+  split: '#CC66FF', series: ['#FB8B1E', '#FFFFFF', '#33CCFF', '#CC66FF', '#FFD34D', '#66E0A3'],
 };
 
 export function niceTicks(lo, hi, n) {
@@ -134,21 +134,17 @@ export function xLabel(t, span) {
 }
 
 /**
- * Price chart: candles or line, optional SMA50/200 and Bollinger bands, log scale, and a lower
- * panel with volume, RSI(14) or MACD(12,26,9).
+ * Price chart: candles or line, linear or log scale, event markers, and an optional volume panel
+ * below (o.vol).
  */
 export function drawPrice(ctx, W, H, hv, D, o) {
-  const { bars, ind, dp } = D, n = bars.length;
+  const { bars, dp } = D, n = bars.length;
   if (n < 2) { ctx.fillStyle = C.gray; ctx.fillText('INSUFFICIENT DATA', 12, 16); return; }
   const padL = 4, padR = 74, padT = 6, axB = 18, tot = H - padT - axB;
-  const lower = o.lower !== 'NONE' && (o.lower !== 'VOL' || bars.some((b) => b.v > 0)) ? o.lower : 'NONE';
-  const pH = lower === 'NONE' ? tot : Math.floor(tot * 0.76), lT = padT + pH + 4, lH = tot - pH - 4;
-  const over = [];
-  if (o.sma && ind.s50) over.push([ind.s50, C.s50, 'SMA50'], [ind.s200, C.s200, 'SMA200']);
-  if (o.bb && ind.bb) over.push([ind.bb.up, C.bb, 'BB UP', [3, 3]], [ind.bb.mid, C.bb, 'BB MID', [1, 3]], [ind.bb.lo, C.bb, 'BB LO', [3, 3]]);
+  const vol = o.vol && bars.some((b) => b.v > 0); // no panel for instruments without volume (indices, FX)
+  const pH = vol ? Math.floor(tot * 0.76) : tot, lT = padT + pH + 4, lH = tot - pH - 4;
   let lo = Infinity, hi = -Infinity;
   for (const b of bars) { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); }
-  for (const [s] of over) for (const v of s) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const log = o.log && lo > 0;
   const tf = (v) => (log ? Math.log(v) : v);
   let tl = tf(lo), th = tf(hi);
@@ -175,7 +171,7 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     ctx.fillStyle = C.gray; ctx.fillText(lb, clamp(x, padL + hw, W - padR - hw), H - axB / 2);
   }
   ctx.strokeStyle = C.axis; ctx.strokeRect(padL + 0.5, padT + 0.5, pw, tot);
-  if (lower !== 'NONE') hline(ctx, padL, W - padR, lT - 2, C.axis);
+  if (vol) hline(ctx, padL, W - padR, lT - 2, C.axis);
 
   // price
   ctx.save(); ctx.beginPath(); ctx.rect(padL, padT, pw, pH); ctx.clip();
@@ -198,12 +194,11 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     g.addColorStop(0, 'rgba(251,139,30,.22)'); g.addColorStop(1, 'rgba(251,139,30,0)');
     ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 1;
   }
-  const xs = bars.map((_, i) => X(i));
-  for (const [s, col, , dash] of over) polyline(ctx, xs, s.map((v) => (v == null ? null : Y(v))), col, 1.1, dash);
   ctx.restore();
+  const xs = bars.map((_, i) => X(i));
 
-  // lower panel
-  if (lower === 'VOL') {
+  // volume panel
+  if (vol) {
     let mv = 0; for (const b of bars) mv = Math.max(mv, b.v);
     const bw = Math.max(1, step * 0.7);
     for (let i = 0; i < n; i++) {
@@ -211,21 +206,6 @@ export function drawPrice(ctx, W, H, hv, D, o) {
       ctx.fillStyle = b.c >= b.o ? 'rgba(0,230,77,.32)' : 'rgba(255,43,43,.32)'; ctx.fillRect(X(i) - bw / 2, lT + lH - h, bw, h);
     }
     ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText('VOL ' + fbig(mv), W - padR + 6, lT + 8);
-  } else if (lower === 'RSI') {
-    const Yr = (v) => lT + ((100 - v) / 100) * lH;
-    for (const lvl of [30, 70]) hline(ctx, padL, W - padR, Yr(lvl), '#3a3a3a', [2, 3]);
-    polyline(ctx, xs, ind.rsi.map((v) => (v == null ? null : Yr(v))), C.amber, 1.1);
-    ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText('RSI 14', W - padR + 6, lT + 8);
-    ctx.fillText('70', W - padR + 6, Yr(70)); ctx.fillText('30', W - padR + 6, Yr(30));
-  } else if (lower === 'MACD') {
-    const m = ind.macd;
-    let a = 0; for (let i = 0; i < n; i++) a = Math.max(a, Math.abs(m.line[i]), Math.abs(m.signal[i]), Math.abs(m.hist[i]));
-    a = a || 1;
-    const Ym = (v) => lT + lH / 2 - (v / a) * (lH / 2 - 2), bw = Math.max(1, step * 0.7);
-    hline(ctx, padL, W - padR, Ym(0), '#3a3a3a');
-    for (let i = 0; i < n; i++) { const v = m.hist[i]; ctx.fillStyle = v >= 0 ? 'rgba(0,230,77,.4)' : 'rgba(255,43,43,.4)'; ctx.fillRect(X(i) - bw / 2, Math.min(Ym(0), Ym(v)), bw, Math.abs(Ym(v) - Ym(0))); }
-    polyline(ctx, xs, m.line.map(Ym), C.amber, 1.1); polyline(ctx, xs, m.signal.map(Ym), C.white, 1);
-    ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText('MACD 12/26/9', W - padR + 6, lT + 8);
   }
 
   // last price tag
@@ -236,16 +216,30 @@ export function drawPrice(ctx, W, H, hv, D, o) {
   // event markers; hovering one shows its details instead of the crosshair
   let hovMark = null;
   if (marks) {
-    const my = padT + pH - markH / 2, dCount = marks.filter((m) => m.k === 'D').length, showD = !dCount || pw / dCount >= 9;
+    const my = padT + pH - markH / 2;
     hline(ctx, padL, W - padR, padT + prH + 0.5, '#1c1c1c');
+    // Only as many markers as stay readable: splits always (rare and they change the price scale),
+    // then earnings, then dividends, each only if every shown marker still gets MARK_GAP pixels.
+    // On long ranges (10Y, MAX) that usually leaves just splits; zooming in brings the rest back.
+    const nOf = (k) => marks.filter((m) => m.k === k).length, MARK_GAP = 24;
+    const nS = nOf('S'), nE = nOf('E'), nD = nOf('D');
+    const showE = !nE || pw / (nS + nE) >= MARK_GAP, showD = !nD || pw / (nS + (showE ? nE : 0) + nD) >= MARK_GAP;
+    // when the lane would otherwise be (nearly) empty, say why; markers drawn after it sit on top
+    const hidden = [nE && !showE && 'EARNINGS', nD && !showD && 'DIVIDENDS'].filter(Boolean);
+    if (hidden.length && (!nE || !showE) && (!nD || !showD)) {
+      ctx.fillStyle = '#5a5a5a'; ctx.textAlign = 'left';
+      const msg = [`${hidden.join(' & ')} HIDDEN AT THIS RANGE · ZOOM IN TO SEE THEM`, `${hidden.join(' & ')} HIDDEN · ZOOM IN`, 'EVENTS HIDDEN · ZOOM IN']
+        .find((t) => ctx.measureText(t).width <= pw - 8);
+      if (msg) ctx.fillText(msg, padL + 4, my + 0.5);
+    }
     // markers on (nearly) the same day sit side by side instead of on top of each other
-    const vis = marks.filter((m) => m.k !== 'D' || showD).map((m) => ({ m, x: X(m.i) }))
+    const vis = marks.filter((m) => (m.k !== 'D' || showD) && (m.k !== 'E' || showE)).map((m) => ({ m, x: X(m.i) }))
       .sort((a, b) => a.x - b.x || (a.m.k === 'E') - (b.m.k === 'E'));
     for (let k = 1; k < vis.length; k++) if (vis[k].x - vis[k - 1].x < 13) vis[k].x = vis[k - 1].x + 13;
     for (const { m, x } of vis) {
       const r = m.k === 'E' ? 6.5 : 5.5;
       const fill = m.k === 'E' ? (m.eps != null && m.est != null ? (m.eps >= m.est ? C.up : C.dn) : '#8a8a8a') : '#000';
-      const edge = m.k === 'E' ? '#000' : m.k === 'D' ? C.amber : C.s200;
+      const edge = m.k === 'E' ? '#000' : m.k === 'D' ? C.amber : C.split;
       ctx.beginPath(); ctx.arc(x, my, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1;
       ctx.fillStyle = m.k === 'E' ? '#000' : edge; ctx.textAlign = 'center';
       const f0 = ctx.font; ctx.font = 'bold 9px ' + fam(ctx); ctx.fillText(m.k, x, my + 0.5); ctx.font = f0;
@@ -319,9 +313,6 @@ export function drawPrice(ctx, W, H, hv, D, o) {
     const pc = i > 0 ? bars[i - 1].c : b.o, ch = (b.c / pc - 1) * 100;
     const L = [[b.t, C.amber], [`O ${fx(b.o, dp)}  H ${fx(b.h, dp)}`, '#fff'], [`L ${fx(b.l, dp)}  C ${fx(b.c, dp)}`, '#fff'], [`CHG ${fpct(ch)}`, ch >= 0 ? C.up : C.dn]];
     if (b.v) L.push([`VOL ${fbig(b.v)}`, '#aaa']);
-    for (const [s, col, lb] of over) if (s[i] != null && !lb.startsWith('BB M')) L.push([`${lb} ${fx(s[i], dp)}`, col]);
-    if (lower === 'RSI' && ind.rsi[i] != null) L.push([`RSI ${ind.rsi[i].toFixed(1)}`, C.amber]);
-    if (lower === 'MACD') L.push([`MACD ${ind.macd.line[i].toFixed(3)} / ${ind.macd.signal[i].toFixed(3)}`, C.amber]);
     const right = hv.x < padL + 250;
     drawBox(ctx, L, right ? W - padR - 8 : padL + 8, padT + 8, right);
   }

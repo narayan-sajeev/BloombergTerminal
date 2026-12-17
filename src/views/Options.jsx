@@ -1,6 +1,6 @@
 // OMON (option chain) and OVOL (volatility analytics). Real Cboe chains when the server runs.
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { getMeta, quote, dps, isLive, isSimSym, api, S, riskFree, dividendTTM } from '../lib/data.js';
+import { getMeta, quote, dps, isLive, isSimSym, api, cachedApi, S, riskFree, dividendTTM } from '../lib/data.js';
 import { simChain } from '../lib/sim.js';
 import { sideGreeks, skew25, expectedMove } from '../lib/analytics.js';
 import { fx, fpct, cls, dateLabel } from '../lib/format.js';
@@ -15,7 +15,7 @@ function useChain(sym, tick) {
   useEffect(() => {
     if (!live || none) return;
     let on = true;
-    api('/api/options?sym=' + encodeURIComponent(sym), 40000).then((j) => on && setSt({ data: j, err: null })).catch((e) => on && setSt((s) => ({ data: s.data && s.data.sym === sym ? s.data : null, err: e.message })));
+    cachedApi('/api/options?sym=' + encodeURIComponent(sym), 50e3, 40000).then((j) => on && setSt({ data: j, err: null })).catch((e) => on && setSt((s) => ({ data: s.data && s.data.sym === sym ? s.data : null, err: e.message })));
     return () => { on = false; };
   }, [sym, bucket, live, none]);
   const modeled = useMemo(() => {

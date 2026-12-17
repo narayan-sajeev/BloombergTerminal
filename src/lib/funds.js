@@ -151,7 +151,7 @@ export async function ensureMax(sym) {
   return true;
 }
 /**
- * Daily bars since inception for the chart's and backtest's MAX range: the full history up to the
+ * Daily bars since inception for the chart's MAX range (and panning past 10 years): the full history up to the
  * start of the regular 10-year series, then that series itself, so the latest bar keeps updating
  * with live quotes. Falls back to the 10-year series until ensureMax has loaded.
  */
