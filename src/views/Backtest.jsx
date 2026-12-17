@@ -4,7 +4,8 @@ import { backtest, STRATS } from '../lib/analytics.js';
 import { getBars, isSimSym, S } from '../lib/data.js';
 import { fx, fpct, cls } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
-import { Canvas, Empty, Seg } from '../ui.jsx';
+import { Canvas, Empty, Seg, useFullHistory } from '../ui.jsx';
+import { fullBars } from '../lib/funds.js';
 import { EXP } from '../lib/exporter.js';
 
 const COST = 0.0005;
@@ -19,7 +20,9 @@ const ROWS = [
 
 export function BacktestPane({ bt, setBt, mode, setMode, tick }) {
   const k = Math.floor(tick / 6);
-  const R = useMemo(() => { try { return backtest(getBars(bt.sym), bt.strat, bt.params, COST); } catch { return null; } }, [bt.sym, bt.strat, JSON.stringify(bt.params), k]);
+  // MAX runs the strategy over the full history since inception (fetched on first use)
+  const full = bt.range === 'MAX', fh = useFullHistory(bt.sym, full), bars = full ? fullBars(bt.sym) : getBars(bt.sym);
+  const R = useMemo(() => { try { return backtest(bars, bt.strat, bt.params, COST); } catch { return null; } }, [bt.sym, bt.strat, JSON.stringify(bt.params), k, bars]); // eslint-disable-line react-hooks/exhaustive-deps
   const draw = useCallback((ctx, W, H, hv) => {
     if (!R) return;
     const dd = mode === 'DD';
@@ -44,7 +47,10 @@ export function BacktestPane({ bt, setBt, mode, setMode, tick }) {
       <Seg opts={Object.keys(STRATS)} val={bt.strat} set={(s) => setBt((b) => ({ ...b, strat: s, params: Object.fromEntries(STRATS[s].params) }))} />
       <span className="mut" title={STRATS[bt.strat].desc(bt.params)}>{STRATS[bt.strat].desc(bt.params)}</span>
       <span className="sp" />
+      {full && fh.loading && <span className="amb blink">LOADING FULL HISTORY…</span>}
+      {full && fh.err && <span className="neg" title={fh.err}>FULL HISTORY UNAVAILABLE · USING 10Y</span>}
       {R && <span className="mut">{R.from} → {R.to}</span>}
+      <Seg opts={[['10Y', '10Y'], ['MAX', 'MAX']]} val={full ? 'MAX' : '10Y'} set={(r) => setBt((b) => ({ ...b, range: r }))} title="History to test over: the last 10 years, or everything since the first trading day" />
       <Seg opts={[['EQ', 'RETURN'], ['DD', 'DRAWDOWN']]} val={mode} set={setMode} />
     </div>
   );

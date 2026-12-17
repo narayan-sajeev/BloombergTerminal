@@ -200,6 +200,7 @@ const TFN = { '1M': 21, '3M': 63, '6M': 126, '1Y': 252, '2Y': 504, '5Y': 1260, '
 export function windowStart(bars, tf) {
   const n = bars.length;
   if (tf === 'YTD') { const y = bars[n - 1].t.slice(0, 4); return Math.max(0, bars.findIndex((b) => b.t.slice(0, 4) === y)); }
+  if (tf === 'MAX') return 0;
   return Math.max(0, n - (TFN[tf] || 252));
 }
 

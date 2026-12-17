@@ -1,5 +1,24 @@
 // Shared UI building blocks.
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import { S } from './lib/data.js';
+import { ensureMax } from './lib/funds.js';
+
+/**
+ * Loads a symbol's full daily history (since inception) when `want` is true, for the MAX range.
+ * `ready` once it's loaded; until then views fall back to the regular 10-year series.
+ */
+export function useFullHistory(sym, want) {
+  const [st, setSt] = useState({});
+  useEffect(() => {
+    if (!want || S.maxBars[sym]) return undefined;
+    let on = true;
+    setSt({ sym });
+    ensureMax(sym).then(() => on && setSt({ sym, ok: true })).catch((e) => on && setSt({ sym, err: e.message }));
+    return () => { on = false; };
+  }, [sym, want]);
+  const ready = !!S.maxBars[sym], err = st.sym === sym ? st.err || null : null;
+  return { ready, err, loading: !!want && !ready && !err };
+}
 
 const MONO = '"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace';
 

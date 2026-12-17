@@ -135,7 +135,7 @@ function App() {
   const [etfTab, setEtfTab] = useState('ALL');
   const [comp, setComp] = useState(null);
   const [tf, setTf] = useState('1Y');
-  const [bt, setBt] = useState({ strat: 'SMA', params: defaultParams('SMA') });
+  const [bt, setBt] = useState({ strat: 'SMA', params: defaultParams('SMA'), range: '10Y' });
   const [btMode, setBtMode] = useState('EQ');
   const [live, setLive] = useState(true);
   const [tick, setTick] = useState(0);
@@ -276,7 +276,7 @@ function App() {
         let params = P.strat || P.nums.length ? defaultParams(strat) : bt.params;
         if (P.nums.length) STRATS[strat].params.forEach(([k], i) => { if (P.nums[i] != null) params = { ...params, [k]: P.nums[i] }; });
         try { validateParams(strat, params); } catch (e) { err(e.message); return; }
-        setBt({ strat, params });
+        setBt((b) => ({ ...b, strat, params, range: P.tf === 'MAX' ? 'MAX' : P.tf === '10Y' ? '10Y' : b.range }));
       }
       if (fn === 'GP' && P.tf) setTf(P.tf);
       if (await need([sy])) openSec(sy, SEC_CODE[fn]);

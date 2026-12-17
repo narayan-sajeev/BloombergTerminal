@@ -4,12 +4,13 @@ import { getBars, getMeta, quote, dps, isLive, isSimSym, api, S, windowStart, si
 import { sma, bollinger, rsi, macd, alignCloses, simpleReturns, std, mean, pearson, beta, maxDrawdown } from '../lib/analytics.js';
 import { fx, fsg, fpct, cls } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
-import { Canvas, Head, Seg, Empty, usePan } from '../ui.jsx';
+import { Canvas, Head, Seg, Empty, usePan, useFullHistory } from '../ui.jsx';
+import { fullBars, fullEvents } from '../lib/funds.js';
 import { EXP } from '../lib/exporter.js';
 
 /** Indicators are computed on the full history, then sliced to the window, so the first bars aren't warm-up artefacts. */
-function dailySeries(sym, tf, pan = 0) {
-  const all0 = getBars(sym), len = all0.length - windowStart(all0, tf), end = Math.max(len, all0.length - pan);
+function dailySeries(all0, tf, pan = 0) {
+  const len = all0.length - windowStart(all0, tf), end = Math.max(len, all0.length - pan);
   // indicators see everything up to the window's end, so a panned window is computed the same way
   const all = all0.slice(0, end), c = all.map((b) => b.c), st = end - len;
   const s50 = sma(c, 50), s200 = sma(c, 200), bb = bollinger(c, 20, 2), r = rsi(c, 14), m = macd(c);
@@ -86,6 +87,8 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
     return () => { on = false; };
   }, [sym, isEq]);
   const earnOk = earn && earn.sym === sym ? earn : null;
+  // MAX: the full history since inception, fetched the first time MAX is picked for a symbol
+  const full = tf === 'MAX', fh = useFullHistory(sym, full), src = full ? fullBars(sym) : getBars(sym);
 
   // scroll sideways to move the window back in time: by bars on daily charts (periods shorter
   // than MAX), by whole sessions on live 1D/5D charts (the server keeps about 60 sessions)
@@ -93,7 +96,7 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const starts = useMemo(() => (ibOk ? sessionStarts(ib.bars) : []), [ibOk, ib]); // eslint-disable-line react-hooks/exhaustive-deps
   let nAll = 0, nWin = 0;
   if (intra) { if (ibOk) { nAll = starts.length; nWin = Math.min(nAll, tf === '1D' ? 1 : 5); } }
-  else { nAll = getBars(sym).length; nWin = nAll ? nAll - windowStart(getBars(sym), tf) : 0; }
+  else { nAll = src.length; nWin = nAll ? nAll - windowStart(src, tf) : 0; }
   // one chart-width of scrolling moves a whole window, except 1D where it moves three sessions
   const { pan, onPan, reset } = usePan(nWin, nAll, sym + '|' + tf, intra && tf === '1D' ? 3 : nWin);
   const D = useMemo(() => {
@@ -103,9 +106,9 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
       const e = Math.max(nWin, starts.length - pan), st = e - nWin;
       d = intraSeries(ib.bars, starts[st], e < starts.length ? starts[e] : ib.bars.length);
     } else if (intra) d = intraSeries(simIntradaySeries(sym, tf));
-    else { d = dailySeries(sym, tf, pan); d.marks = eventMarks(getBars(sym), d.bars, S.events[sym], earnOk); }
+    else { d = dailySeries(src, tf, pan); d.marks = eventMarks(src, d.bars, full ? fullEvents(sym) : S.events[sym], earnOk); }
     return { ...d, dp: dps(sym), tf, intra };
-  }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin, earnOk]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin, earnOk, src]); // eslint-disable-line react-hooks/exhaustive-deps
   const draw = useCallback((ctx, W, H, hv) => {
     if (D) drawPrice(ctx, W, H, hv, D, { ...opt, sma: opt.sma && !intra, ev: opt.ev !== false && !intra });
     else { ctx.fillStyle = C.gray; ctx.textAlign = 'left'; ctx.fillText(ie ? 'INTRADAY UNAVAILABLE: ' + ie : 'LOADING INTRADAY…', 12, 16); }
@@ -128,6 +131,9 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         <Seg opts={['VOL', 'RSI', 'MACD', 'NONE']} val={opt.lower} set={(v) => tog('lower', v)} title="Lower panel" />
       </>}>
         <span className={cls(pr)} title="Return over the chart's period">{fpct(pr)}</span>
+        {full && D && !D.intra && D.bars.length > 1 && <span className="mut">SINCE <span className="amb">{D.bars[0].t.slice(0, 10)}</span></span>}
+        {full && fh.loading && <span className="amb blink">LOADING FULL HISTORY…</span>}
+        {full && fh.err && <span className="neg" title={fh.err}>FULL HISTORY UNAVAILABLE · SHOWING 10Y</span>}
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
         {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
         {earnOk && earnOk.next && earnOk.next >= new Date().toISOString().slice(0, 10) && <span className="mut" title="Next expected earnings release (Yahoo Finance)">NEXT EARNINGS <span className="amb">{earnOk.next}</span></span>}

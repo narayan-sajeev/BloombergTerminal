@@ -1,6 +1,6 @@
 // The instruments the terminal loads by default, and why.
 
-export const TFS = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', '10Y'];
+export const TFS = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '2Y', '5Y', '10Y', 'MAX'];
 // Everything here is a deliberate choice; the reasoning is shown in the UI next to each list.
 
 /** Pane 1: one headline benchmark per region, then rates, FX, commodities and crypto. */

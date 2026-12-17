@@ -34,7 +34,7 @@ export const FUNCS = [
   ['ETF', 'ETF [BONDS|SECTORS|INTL|…]', 'ETF screen: the largest funds by category with fees, assets, returns and risk; risk/return chart; year-by-year ranking', 'ETF', 'SCREENS'],
   ['PORT', 'PORT  ·  PORT BUY|SELL <T> <SH> [PX]  ·  PORT DEL <T>  ·  PORT RESET  ·  PORT CLEAR', 'Portfolio: holdings and P&L, risk, upcoming earnings and dividends', 'PORT', 'SCREENS'],
   ['DES', 'DES · GP · FA · ANR · DVD · HDS · CF · OMON <T>', 'Open a security straight on its overview, chart, financials, analysts, dividends, ownership, filings or options tab', 'ANR AAPL', 'SHORTCUTS'],
-  ['BT', 'BT <T> [SMA|RSI|MACD] [params]', 'Backtest tab with a strategy and parameters, e.g. BT SPY SMA 20 100', 'BT SPY SMA', 'SHORTCUTS'],
+  ['BT', 'BT <T> [SMA|RSI|MACD] [params] [MAX]', 'Backtest tab with a strategy and parameters, e.g. BT SPY SMA 20 100; add MAX to test over the full history', 'BT SPY SMA', 'SHORTCUTS'],
   ['WEI', 'WEI · SECT · YCRV · WCRS · CMDTY · CRYPTO · ECO · EQS', 'Open MARKETS on that tab', 'YCRV', 'SHORTCUTS'],
   ['RISK', 'RISK [BENCH] · EVTS', 'Open PORTFOLIO on the risk or events tab', 'RISK', 'SHORTCUTS'],
   ['RV', 'RV [T1 T2 …]', 'Compare valuation; with one ticker, uses its largest same-sector peers', 'RV MSFT', 'SHORTCUTS'],

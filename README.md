@@ -62,7 +62,7 @@ Your portfolio and settings are saved in your own browser, so other visitors nev
 
 | Data | Source | Notes |
 |---|---|---|
-| Prices, 10-year daily history, dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
+| Prices, 10-year daily history (full history on demand for MAX), dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
 | Ticker search | Yahoo Finance search | Powers the command-line suggestions |
 | Headlines | Yahoo Finance per-symbol RSS | |
 | ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does (from Yahoo's token endpoint, or a quote page if that's refused) |
@@ -106,7 +106,7 @@ that security. The command line stays at the top for typing tickers; wide tables
   forward P/E, next earnings, short interest and calendar-year returns vs the S&P 500. ETFs get fees and
   yearly cost per $10K, AUM, yield, NAV premium/discount, returns vs category and S&P 500 out to since
   inception, risk vs category, allocation, sectors, bond duration and credit, top holdings.
-- **Chart:** candles or line, 1 day to 10 years, moving averages, Bollinger bands, log scale, volume /
+- **Chart:** candles or line, 1 day to 10 years or MAX (since the first trading day), moving averages, Bollinger bands, log scale, volume /
   RSI / MACD panel, and earnings, dividend and split markers.
 - **Financials:** income statement, balance sheet and cash flow for 5 fiscal years plus TTM, with
   growth rates and margins.
@@ -114,7 +114,7 @@ that security. The command line stays at the top for typing tickers; wide tables
   EPS and revenue estimates, revisions and earnings surprises.
 - **Ownership:** institutional and fund holders, insider ownership, short interest, insider trades.
 - **Dividends**, **Filings** (SEC, with links), **Options** (chain with Greeks), **Backtest**
-  (moving-average, RSI or MACD rule vs buy-and-hold).
+  (moving-average, RSI or MACD rule vs buy-and-hold, over the last 10 years or MAX).
 - **Compare:** trailing and since-inception returns, 20 risk measures over the common history or 1–20
   years, growth of $10K, calendar years, rolling returns, drawdowns and recovery times, holdings
   overlap and sector mix for funds, and a valuation table for stocks.
@@ -130,7 +130,7 @@ Bloomberg-style codes jump straight to a tab, but nothing requires them:
 | `RV [T…]` | Compare's valuation tab; with one stock, its largest same-sector peers |
 | `RISK [BENCH]`, `EVTS` | Portfolio's risk or events tab |
 | `PORT BUY\|SELL <T> <SH> [PX]`, `PORT DEL <T>`, `PORT RESET`, `PORT CLEAR` | Record trades (realized P&L at average cost) |
-| `BT <T> SMA 20 100`, `BT <T> RSI 14 30 70` | Backtest with parameters |
+| `BT <T> SMA 20 100`, `BT <T> RSI 14 30 70`, `BT <T> SMA MAX` | Backtest with parameters; add `MAX` to test over the full history |
 | `EXPORT`, `REFRESH`, `LIVE OFF`, `HELP` | Download the current table, refresh, pause, help |
 
 A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffix: `EE US`.
@@ -170,7 +170,8 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 - **Backtest:** long or flat. The signal is set at the close and the position is held from the next
   bar, so there's no look-ahead. Each position change costs 5 bp. Metrics: total return, CAGR,
   volatility, Sharpe and Sortino, max drawdown, Calmar, 1-day VaR and CVaR 95%, win rate, trades,
-  time in market.
+  time in market. 10Y uses the history loaded at startup; MAX fetches the full daily history since
+  the first trading day the first time it's picked for a symbol (dividend-adjusted where Yahoo has it).
 - **Options:** exchange Greeks are used when Cboe provides them, otherwise Black-Scholes-Merton with
   the Treasury rate and the stock's dividend yield. If no chain exists, the Options tab shows a
   modeled chain clearly marked **MODELED**.

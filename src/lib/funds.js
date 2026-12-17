@@ -4,7 +4,7 @@
 import { S, isLive, api, getMeta, getBars, quote } from './data.js';
 import { ETF_INFO, ETF_ALL, THEMES } from './universe.js';
 
-S.prof = {}; S.profErr = {}; S.qx = {}; S.qxErr = null; S.etfdb = null; S.etfdbErr = null; S.aumCache = {}; S.long = {}; S.maxBars = {};
+S.prof = {}; S.profErr = {}; S.qx = {}; S.qxErr = null; S.etfdb = null; S.etfdbErr = null; S.aumCache = {}; S.long = {}; S.maxBars = {}; S.maxEv = {};
 
 const enc = encodeURIComponent;
 export const isFund = (sym) => getMeta(sym).type === 'ETF';
@@ -144,10 +144,32 @@ export async function ensureMax(sym) {
   if (S.maxBars[sym]) return true;
   if (!isLive() || S.csv.has(sym)) { S.maxBars[sym] = getBars(sym); return true; }
   const j = await api(`/api/history?sym=${enc(sym)}&range=max`, 90000);
+  if (!j.bars || j.bars.length < 2) throw new Error('no full price history');
   S.maxBars[sym] = j.bars;
+  S.maxEv[sym] = j.events || null;
   if (j.meta && j.meta.first) getMeta(sym).first = j.meta.first;
   return true;
 }
+/**
+ * Daily bars since inception for the chart's and backtest's MAX range: the full history up to the
+ * start of the regular 10-year series, then that series itself, so the latest bar keeps updating
+ * with live quotes. Falls back to the 10-year series until ensureMax has loaded.
+ */
+const JOINED = {};
+export function fullBars(sym) {
+  const b = getBars(sym), m = S.maxBars[sym];
+  if (!m || m === b || !b.length || !m.length || m[0].t >= b[0].t) return b;
+  const c = JOINED[sym];
+  if (c && c.m === m && c.b === b && c.n === b.length) return c.out; // the live tail updates in place
+  const t0 = b[0].t;
+  let i = 0;
+  while (i < m.length && m[i].t < t0) i++;
+  const out = m.slice(0, i).concat(b);
+  JOINED[sym] = { m, b, n: b.length, out };
+  return out;
+}
+/** Dividends and splits over the full history (loaded with ensureMax), else the 10-year ones. */
+export const fullEvents = (sym) => S.maxEv[sym] || S.events[sym];
 /** Splice today's live price onto a stored series so long-horizon numbers stay current. */
 function withLatest(sym, pts) {
   const b = S.bars[sym];
