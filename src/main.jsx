@@ -138,7 +138,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
   const ref = useRef({});
-  ref.current = { active, screen, secTab, comp, modal, pane, myList };
+  ref.current = { active, screen, secTab, comp, modal, pane, myList, mktTab, macroTab };
 
   // ---- back/forward navigation: every change of screen, security, tab or comparison is a step.
   // Steps are mirrored into the browser history, so the ◀ ▶ buttons, Alt+← / Alt+→, the
@@ -201,8 +201,8 @@ function App() {
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
   // refresh the ETF ranking (ETFS screen, theme lookups) without holding up startup
   useEffect(() => { loadETFAssets().then((ok) => ok && setTick((t) => t + 1)); }, []);
-  // today's S&P 500 movers for the watchlist, refreshed every minute
-  const movers = useSP500(60000);
+  // today's S&P 500 movers for the watchlist, refreshed every 30 seconds
+  const movers = useSP500(30000);
   // background loading: the current security's tabs first, then every other screen's data, so
   // switching screens later doesn't mean waiting (see lib/prefetch.js)
   useEffect(() => { const id = setTimeout(() => prefetchSecurity(active), 600); return () => clearTimeout(id); }, [active]);
@@ -225,20 +225,46 @@ function App() {
     return () => { on = false; };
   }, []);
 
-  // updates: real quotes every 20 s, or simulated ticks every 1.5 s
+  // Live quotes for what's on screen: the watchlist, the open security and the current screen's
+  // instruments, every 5 s (10 s on the hosted version, which many visitors share). Nothing is
+  // polled while the browser tab is hidden; the screen catches up the moment it's shown again.
+  // Anything not on screen refreshes as soon as it's opened. Simulated mode ticks every 1.5 s.
+  const onScreen = () => {
+    const c = ref.current, out = new Set([BENCH, c.active, ...c.myList, ...WATCH.flatMap((g) => g.syms)]);
+    if (c.screen === 'MKTS' || c.screen === 'MACRO') {
+      const tab = c.screen === 'MKTS' ? c.mktTab : c.macroTab, kind = MKT_SYMS[tab];
+      if (kind) MONITORS[kind].groups.forEach(([, rows]) => rows.forEach((r) => out.add(r[0])));
+      if (tab === 'SECTORS') SECTOR_ETFS.forEach((x) => out.add(x[0]));
+    }
+    if (c.screen === 'COMP' && c.comp) c.comp.syms.forEach((s) => out.add(s));
+    return [...out];
+  };
+  const pollRef = useRef(null);
   useEffect(() => {
     if (!live) return;
     if (isLive()) {
       let running = false, fails = 0;
+      const every = S.server && S.server.hosted ? 10000 : 5000;
       // one slow poll (e.g. while many histories download) is normal; warn only if two in a row fail
-      const f = () => { if (running) return; running = true; pollQuotes().then(() => { fails = 0; setTick((t) => t + 1); }).catch((e) => { if (++fails >= 2) err('QUOTE REFRESH FAILED: ' + e.message); }).finally(() => { running = false; }); };
+      const f = () => {
+        if (running || document.hidden) return;
+        running = true;
+        pollQuotes(onScreen()).then(() => { fails = 0; setTick((t) => t + 1); }).catch((e) => { if (++fails >= 2) err('QUOTE REFRESH FAILED: ' + e.message); }).finally(() => { running = false; });
+      };
+      pollRef.current = f;
       f();
-      const id = setInterval(f, 20000);
-      return () => clearInterval(id);
+      const id = setInterval(f, every);
+      const vis = () => { if (!document.hidden) f(); };
+      document.addEventListener('visibilitychange', vis);
+      // the Treasury curve is daily data: re-check it hourly so a page left open stays current
+      const cid = setInterval(() => loadCurve().then(() => setTick((t) => t + 1)), 3600e3);
+      return () => { clearInterval(id); clearInterval(cid); document.removeEventListener('visibilitychange', vis); pollRef.current = null; };
     }
     const id = setInterval(() => { simTick(); setTick((t) => t + 1); }, 1500);
     return () => clearInterval(id);
   }, [live]);
+  // switching screen, tab, security or comparison refreshes its quotes right away instead of at the next tick
+  useEffect(() => { if (pollRef.current) setTimeout(() => pollRef.current && pollRef.current(), 50); }, [screen, active, mktTab, macroTab, comp]);
 
   // ---- loading helpers
   const need = async (list) => {

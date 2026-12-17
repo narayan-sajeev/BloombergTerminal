@@ -68,7 +68,7 @@ export function GPView({ syms, tf, onTf, tick, opt, setOpt }) {
 
 function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const intra = tf === '1D' || tf === '5D', liveIntra = isLive() && intra && !S.csv.has(sym) && !isSimSym(sym);
-  const [ib, setIb] = useState(null), [ie, setIe] = useState(null), bucket = Math.floor(tick / 3);
+  const [ib, setIb] = useState(null), [ie, setIe] = useState(null), bucket = Math.floor(Date.now() / 60e3); // intraday bars every minute
   useEffect(() => {
     if (!liveIntra) return;
     let on = true;

@@ -171,6 +171,12 @@ class Cache:
                 pass
         return None, None
 
+    def put(self, key, val):
+        """Store a value fetched elsewhere (e.g. one row of a batch request) in memory only."""
+        with self.lock:
+            self.mem[key] = (time.time(), val)
+        return val
+
     def get(self, key, ttl, loader, disk=True, quiet=False):
         with self.lock:
             hit = self.mem.get(key)
@@ -409,12 +415,46 @@ def one_quote(sym):
         today = next((b for b in reversed(bars) if b["t"] == mo["date"]), None)
         return {"price": mo["price"], "date": mo["date"], "time": mo["time"], "high": mo["high"],
                 "low": mo["low"], "volume": mo["volume"], "open": today["o"] if today else None}
-    return CACHE.get(("q", sym), 15, load, disk=False)
+    return CACHE.get(("q", sym), QUOTE_TTL, load, disk=False)
+
+
+# Quotes are kept only a few seconds: the page polls every 5 s (10 s on the hosted version), and on a
+# shared server a quote fetched for one visitor serves everyone else polling in the same window.
+QUOTE_TTL = 4
+
+
+def _batch_quote(q):
+    """One row of Yahoo's batch quote -> the same shape one_quote() returns."""
+    t, off = q.get("regularMarketTime"), (q.get("gmtOffSetMilliseconds") or 0) / 1000
+    date = dt.datetime.fromtimestamp(t + off, dt.timezone.utc).strftime("%Y-%m-%d") if isinstance(t, (int, float)) else None
+    return {"price": _f(q.get("regularMarketPrice")), "date": date, "time": t, "high": _f(q.get("regularMarketDayHigh")),
+            "low": _f(q.get("regularMarketDayLow")), "volume": _f(q.get("regularMarketVolume")), "open": _f(q.get("regularMarketOpen"))}
 
 
 def quotes(syms):
-    out, errors = {}, {}
-    futs = {s: POOL.submit(one_quote, s) for s in syms}
+    """Latest quotes. Fresh ones come from the cache; the rest are fetched 50 to a request with
+    Yahoo's batch quote, and anything it doesn't return falls back to the per-symbol chart call."""
+    out, errors, need = {}, {}, []
+    for s in syms:
+        v, age = CACHE.peek(("q", s), QUOTE_TTL)
+        if v is not None and age is not None and age < QUOTE_TTL:
+            out[s] = v
+        else:
+            need.append(s)
+    for i in range(0, len(need), 50):
+        chunk = need[i:i + 50]
+        try:
+            url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(chunk), safe=",")
+            for q in (yahoo_auth_json(url).get("quoteResponse") or {}).get("result") or []:
+                s = q.get("symbol")
+                if s in chunk:
+                    row = _batch_quote(q)
+                    if row["price"] is not None and row["date"]:
+                        out[s] = CACHE.put(("q", s), row)
+        except (Upstream, NotFound) as e:
+            log(f"batch quote {chunk[0]}..: {e}; falling back to one request per symbol")
+    left = [s for s in need if s not in out]
+    futs = {s: POOL.submit(one_quote, s) for s in left}
     for s, f in futs.items():
         try:
             out[s] = f.result()
@@ -1922,9 +1962,9 @@ def _screen_job(syms):
 
 def movers():
     """S&P 500 quotes for Markets > MOVERS and EARNINGS: the screener's batch quote (50 symbols a
-    call), refreshed every 90 seconds rather than 15 minutes because movers are about right now."""
+    call), refreshed every 30 seconds rather than 15 minutes because movers are about right now."""
     hold = universe().get("holdings") or []
-    qs = screen_quotes([h["sym"] for h in hold], ttl=90)
+    qs = screen_quotes([h["sym"] for h in hold], ttl=30)
     rows = [{"sym": h["sym"], "name": h.get("name"), "sector": h.get("sector"), **qs[h["sym"]]} for h in hold if qs.get(h["sym"])]
     if hold and not rows:
         raise Upstream("Yahoo Finance returned no S&P 500 quotes")
@@ -2251,7 +2291,7 @@ class Handler(BaseHTTPRequestHandler):
             routes = {
                 "/api/health": lambda: {"ok": True, "version": VERSION, "secUserAgent": bool(SEC_UA), "hosted": HOSTED},
                 "/api/history": lambda: history(sym(), "max" if qs.get("range") == "max" else "10y"),
-                "/api/quotes": lambda: quotes(sym_list("syms", 40)),
+                "/api/quotes": lambda: quotes(sym_list("syms", 150)),
                 "/api/intraday": lambda: intraday(sym(), "5D" if (qs.get("tf") or "").upper() == "5D" else "1D"),
                 "/api/search": lambda: search(need((qs.get("q") or "").strip()[:40], "missing q")),
                 "/api/news": lambda: news(need(",".join(sym_list("s", 6)), "missing symbol")),

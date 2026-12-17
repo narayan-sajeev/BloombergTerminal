@@ -235,10 +235,14 @@ export function simIntradaySeries(sym, tf) {
 }
 
 // ---------------------------------------------------------------- live updates
-export async function pollQuotes() {
-  const syms = Object.keys(S.bars).filter((s) => !S.csv.has(s) && !S.miss.has(s));
-  for (let i = 0; i < syms.length; i += 25) {
-    const chunk = syms.slice(i, i + 25);
+/**
+ * Refresh the latest bar of `list` (default: every loaded symbol) from live quotes. The server
+ * batches them, 50 symbols to one upstream request, so one call covers what's on screen.
+ */
+export async function pollQuotes(list) {
+  const syms = (list || Object.keys(S.bars)).filter((s) => S.bars[s] && !S.csv.has(s) && !S.miss.has(s));
+  for (let i = 0; i < syms.length; i += 150) {
+    const chunk = syms.slice(i, i + 150);
     const j = await api('/api/quotes?syms=' + encodeURIComponent(chunk.join(',')), 25000);
     for (const s of chunk) {
       const q = j.quotes && j.quotes[s], b = S.bars[s];

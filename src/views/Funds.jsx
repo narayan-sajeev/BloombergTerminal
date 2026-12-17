@@ -74,7 +74,7 @@ export function ETFView({ tab: tab0, onPick, onCmd, tick }) {
   const rf = riskFree();
   const bm = useMemo(() => (weeklySeries(BENCH) ? monthlyReturns(weeklySeries(BENCH)).slice(-36) : null), [st.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => (st.data ? st.data.themes.map((t) => ({ ...fundRow(t.rep, bm, rf), theme: t.name, group: t.group, tsize: t.total, members: t.members })) : []),
-    [st.data, Math.floor(tick / 10)]); // eslint-disable-line react-hooks/exhaustive-deps
+    [st.data, Math.floor(Date.now() / 120e3)]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const [k, d] = sort;
@@ -278,7 +278,7 @@ export function COMPView({ syms, tab0, note, onPick, tick }) {
     const cut = start.slice(0, 7), mWin = (s) => mon[s].filter((x) => x.m > cut);
     const risk = syms.map((s) => riskStats(mWin(s), mWin(BENCH), rf));
     return { ser, common, start, last, mon, mWin, risk, tr: syms.map((s) => trailingReturns(ser[s])), shortWindow: years && from < common };
-  }, [st.data, per, Math.floor(tick / 10)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st.data, per, Math.floor(Date.now() / 120e3)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (st.loading) return <Loading what={`FULL HISTORIES FOR ${syms.join(', ')}`} />;
   if (!D) return <Empty msg={'Could not load: ' + (st.err || '')} />;

@@ -15,7 +15,7 @@ export function useSP500(every) {
     if (!live) return undefined;
     let on = true;
     let first = true;
-    const load = () => (first ? cachedApi('/api/movers', 60e3, 120000) : api('/api/movers', 120000)).then((j) => { if (on) { setData(j); setErr(null); } }).catch((e) => on && setErr(e.message));
+    const load = () => (document.hidden && !first ? Promise.resolve(null) : first ? cachedApi('/api/movers', 30e3, 120000) : api('/api/movers', 120000)).then((j) => { if (on && j) { setData(j); setErr(null); } }).catch((e) => on && setErr(e.message));
     load(); first = false;
     const id = setInterval(load, every);
     return () => { on = false; clearInterval(id); };
@@ -66,7 +66,7 @@ function MoverTable({ title, tip, rows, onPick, mine, metric }) {
 }
 
 export function MOVView({ onPick, mine = new Set() }) {
-  const { live, data, err } = useSP500(60000);
+  const { live, data, err } = useSP500(30000);
   const [n, setN] = useState(10);
   const ses = sessionInfo(), frac = Math.max(ses.elapsed, 15) / 390;
   const rows = useMemo(() => (data ? data.rows.filter((r) => r.px > 0).map((r) => ({ ...r, dv: r.vol > 0 ? r.vol * r.px : 0, rv: rvolOf(r, frac) })) : []), [data, frac]);
@@ -88,7 +88,7 @@ export function MOVView({ onPick, mine = new Set() }) {
       <div className="scroll"><div className="movg">
         {lists.map(([k, tip, rs]) => <MoverTable key={k} title={k} tip={tip} rows={rs} onPick={onPick} mine={mine} metric={k === 'MOST ACTIVE' ? 'dv' : 'rv'} />)}
       </div>
-      <Note>S&P 500 companies only, so leveraged and inverse ETFs (which move 2–3× the market by design) don’t crowd the lists. Quotes refresh every minute; Yahoo’s may be delayed. Relative volume compares today’s volume with the 3-month average, scaled to the share of the session elapsed.{mine.size ? ' Names in MY LIST are in yellow.' : ''}</Note></div>
+      <Note>S&P 500 companies only, so leveraged and inverse ETFs (which move 2–3× the market by design) don’t crowd the lists. Lists refresh every 30 seconds; some of Yahoo’s quotes may be delayed. Relative volume compares today’s volume with the 3-month average, scaled to the share of the session elapsed.{mine.size ? ' Names in MY LIST are in yellow.' : ''}</Note></div>
     </div>
   );
 }

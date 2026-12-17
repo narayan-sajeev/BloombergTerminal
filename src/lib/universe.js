@@ -16,7 +16,7 @@ export const WATCH = [
 /** How many S&P 500 gainers and losers the watchlist shows. */
 export const WATCH_MOVERS = 4;
 export const WATCH_NOTE =
-  'U.S. headline indices and the VIX; today\'s biggest S&P 500 gainers and losers (refreshed every minute; click a heading for the full lists); ' +
+  'U.S. headline indices and the VIX; today\'s biggest S&P 500 gainers and losers (refreshed every 30 seconds; click a heading for the full lists); ' +
   'and the main European and Asian indices. Rates, currencies, commodities and crypto are on MACRO.';
 
 /** Benchmark used for beta, relative returns and comparisons. */

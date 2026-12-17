@@ -88,7 +88,7 @@ export function Watchlist({ active, onPick, onCmd, tick, mine = [], movers, move
 const MACRO_KEY = '^GSPC,^DJI,^IXIC,^TNX';
 
 export function NewsPane({ sym, mode, tick, onOpen }) {
-  const live = isLive(), key = mode === 'MACRO' ? MACRO_KEY : sym, bucket = Math.floor(tick / 15);
+  const live = isLive(), key = mode === 'MACRO' ? MACRO_KEY : sym, bucket = Math.floor(Date.now() / 300e3); // headlines every 5 minutes
   const [rn, setRn] = useState(null);
   useEffect(() => {
     if (!live) return;
@@ -102,7 +102,7 @@ export function NewsPane({ sym, mode, tick, onOpen }) {
     if (live) return null;
     const s = mode === 'MACRO' ? '^GSPC' : sym;
     return simNews(s, getMeta(s).name, getBars(s), getBars('SPY'));
-  }, [sym, mode, live, Math.floor(tick / 40)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sym, mode, live, Math.floor(Date.now() / 600e3)]); // eslint-disable-line react-hooks/exhaustive-deps
   const items = live ? (rn && rn.key === key ? rn.items : null) : sim;
   if (!items) return <Loading what="HEADLINES FROM YAHOO FINANCE RSS" />;
   if (!items.length) return <Empty msg={rn && rn.err ? `Headlines unavailable: ${rn.err}` : `No recent headlines for ${key}.`} />;

@@ -115,6 +115,30 @@ class SecFundamentals(unittest.TestCase):
         self.assertEqual(txs[0]["shares"], 1000)
 
 
+class BatchQuotes(unittest.TestCase):
+    def test_quotes_batch_then_cache_then_fallback(self):
+        calls, orig = [], (ts.yahoo_auth_json, ts.one_quote, ts.CACHE)
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        def fake(url, body=None):
+            calls.append(url)
+            return {"quoteResponse": {"result": [
+                {"symbol": "AAPL", "regularMarketPrice": 200.5, "regularMarketTime": 1797538800, "gmtOffSetMilliseconds": -18000000,
+                 "regularMarketDayHigh": 201, "regularMarketDayLow": 198, "regularMarketVolume": 1e6, "regularMarketOpen": 199},
+                {"symbol": "MSFT", "regularMarketPrice": 400.0, "regularMarketTime": 1797538800, "gmtOffSetMilliseconds": -18000000}]}}
+        ts.yahoo_auth_json = fake
+        ts.one_quote = lambda s: {"price": 1.0, "date": "2026-12-17", "fallback": True}
+        try:
+            r = ts.quotes(["AAPL", "MSFT", "^ODD"])
+            self.assertEqual(len(calls), 1)  # one batch request for both, not one each
+            self.assertEqual(r["quotes"]["AAPL"]["price"], 200.5)
+            self.assertEqual(r["quotes"]["AAPL"]["date"], "2026-12-17")
+            self.assertTrue(r["quotes"]["^ODD"]["fallback"])  # missing from the batch: per-symbol fallback
+            ts.quotes(["AAPL", "MSFT"])
+            self.assertEqual(len(calls), 1)  # fresh in the cache: no new request
+        finally:
+            ts.yahoo_auth_json, ts.one_quote, ts.CACHE = orig
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

@@ -61,7 +61,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 
 | Data | Source | Notes |
 |---|---|---|
-| Prices, 10-year daily history (full history on demand for MAX), dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes refresh every 20 s. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
+| Prices, 10-year daily history (full history on demand for MAX), dividends, splits, 1D/5D intraday | Yahoo Finance chart endpoint | Unofficial and may be delayed. Quotes for what's on screen refresh every 5 s (10 s on the live version), batched 50 symbols to a request, and pause while the browser tab is hidden. Intraday keeps about 60 sessions (5-minute bars for 1D, 30-minute for 5D) |
 | Ticker search | Yahoo Finance search | Powers the command-line suggestions |
 | Headlines | Yahoo Finance per-symbol RSS | |
 | News previews | The story's own page, fetched by the server | Only links from the news feed; the opening paragraphs, about 120 words, are shown, with the full story a click away. Paywalled sites show the feed's one-line summary instead |
@@ -74,7 +74,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time. Older filing pages are read too (up to 12), since heavy filers such as banks list under a year of filings in the main feed; those pages are kept on disk for a month |
-| Movers and the earnings calendar | Yahoo Finance batch quote for the S&P 500 (the screener's request, with volume and next earnings date) | Refreshed every 90 s; S&P 500 only, so leveraged ETFs don't crowd the lists |
+| Movers and the earnings calendar | Yahoo Finance batch quote for the S&P 500 (the screener's request, with volume and next earnings date) | Refreshed every 30 s; S&P 500 only, so leveraged ETFs don't crowd the lists |
 
 The browser can't call these sites directly because they don't send CORS headers, so the server
 fetches them. Results are cached in memory and on disk. If a source is down, the last good copy is
@@ -144,7 +144,7 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 
 | Default | Rule |
 |---|---|
-| Watchlist | The U.S. headline indices and the VIX; today's four biggest S&P 500 gainers and losers (live, refreshed every minute; click a heading for Markets › Movers); the main European and Asian indices. Rates, currencies, commodities and crypto are on Macro rather than repeated here. Your own tickers (`WATCH ADD <T>`, or + WATCH on a security) appear on top as MY LIST, which is hidden while empty |
+| Watchlist | The U.S. headline indices and the VIX; today's four biggest S&P 500 gainers and losers (live, refreshed every 30 seconds; click a heading for Markets › Movers); the main European and Asian indices. Rates, currencies, commodities and crypto are on Macro rather than repeated here. Your own tickers (`WATCH ADD <T>`, or + WATCH on a security) appear on top as MY LIST, which is hidden while empty |
 | ETF themes | About 30 investment exposures (S&P 500, total U.S. market, Nasdaq-100, large growth, developed markets, emerging markets, U.S. aggregate bonds, gold…), each with the major ETFs that track it. The themes are the one deliberate choice; everything else is live data: the theme's largest fund represents it, and themes are ranked by the total assets of their funds. So the screen never lists VOO, IVV and SPY as if they were different investments, and ▸ on any theme shows its alternatives for comparing fees |
 | Compare from an ETF | The fund vs the representatives of the two largest other themes in its group (or vs its own theme's largest fund, if it isn't that) |
 | Compare from a stock | The stock vs the S&P 500 (`SPY`) |
