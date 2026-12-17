@@ -39,7 +39,7 @@ Some decisions that shaped it:
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
 - **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
-  Federal Reserve and BLS calendars (read live, so nothing needs updating by hand). Simulated data is always labeled, and a smoke test
+  Federal Reserve, BLS and BEA calendars (read live, so nothing needs updating by hand). Simulated data is always labeled, and a smoke test
   (`scripts/smoke_test.py`) checks every live source end to end.
 
 ## Quick start
@@ -103,7 +103,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched (always the case on the live version) |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
-| Economic release calendar | Federal Reserve FOMC calendar page and BLS release schedules (CPI, jobs report) | Read live from the agencies' pages and kept 12 hours, so the dates never need updating. If the pages can't be read, the calendar simply doesn't appear |
+| Economic release calendar | Federal Reserve FOMC calendar page, BLS release schedules (CPI, jobs report) and BEA's (GDP, PCE inflation) | Read live from the agencies' pages and kept 12 hours, so the dates never need updating. If the pages can't be read, the calendar simply doesn't appear |
 | Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time. Older filing pages are read too (up to 12), since heavy filers such as banks list under a year of filings in the main feed; those pages are kept on disk for a month |
@@ -122,7 +122,7 @@ or crypto (`BTC-USD`). Everything else is four equal buttons in the top bar (Com
 |---|---|---|
 | **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview (with dividends) · Chart · Financials · Analysts · Ownership & Filings (stocks; ETFs and others get Overview and Chart) |
 | **Markets** (stocks) | `MKTS` or F2 | Indices · Sectors · Movers (S&P 500 gainers, losers, most active, unusual volume) · Earnings (S&P 500 reports over the next two weeks) · Screener (filter and sort the S&P 500) |
-| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table, plus the next Fed decisions, CPI prints and jobs reports) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (with each indicator's next release date; click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
+| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table, plus the next Fed decisions, CPI, jobs, PCE and GDP releases) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (with each indicator's next release date; click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
 | **ETFs** | `ETF` or F4 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
 | **Compare** | `COMP VOO QQQ SCHD`, COMPARE ▸ on a security, or ticked rows on ETFS; `RV <T>` (valuation vs sector peers), `CORR` (major asset classes) | Summary (with correlation) · Growth · Annual · Rolling · Drawdown · Holdings · Valuation; tabs and periods the common history can't fill are hidden |
 

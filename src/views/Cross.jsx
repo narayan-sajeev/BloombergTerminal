@@ -145,19 +145,21 @@ function CurveCard({ onTab }) {
 }
 
 const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const EV_NAME = { FOMC: 'Fed rate decision', CPI: 'CPI inflation', JOBS: 'Jobs report' };
+const EV_NAME = { FOMC: 'Fed rate decision', CPI: 'CPI inflation', JOBS: 'Jobs report', PCE: 'PCE inflation', GDP: 'GDP' };
+/** What a release covers: '· Dec data', '· Q3 third estimate', '· with projections'. */
+const evRef = (e) => (!e.ref ? '' : e.kind === 'FOMC' ? ' · with projections' : e.kind === 'GDP' ? ` · ${e.ref} estimate` : ` · ${e.ref} data`);
 
 function EventsCard({ onTab }) {
   const ev = upcoming(3, 60);
   if (!ev.length) return null; // no schedule (simulated mode, or the agencies' pages couldn't be read)
   return (
-    <div className="mo-card" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve and BLS calendars">
+    <div className="mo-card" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve, BLS and BEA calendars">
       <div className="mo-h click" onClick={() => onTab && onTab('ECONOMY')} title="Open MACRO › ECONOMY">NEXT RELEASES <span>▸</span></div>
       <div className="mo-evs">
         {ev.map((e) => (
           <div key={e.kind + e.date} className="mo-ev click" onClick={() => onTab && onTab('ECONOMY')}>
             <span className="mo-what">
-              <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{EV_NAME[e.kind] || e.name}</b>{e.ref && e.kind !== 'FOMC' ? <span className="mut"> · {e.ref} data</span> : e.ref ? <span className="mut"> · with projections</span> : null}
+              <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{EV_NAME[e.kind] || e.name}</b>{evRef(e) && <span className="mut">{evRef(e)}</span>}
               <small><span className="amb">{WD[new Date(e.date + 'T12:00:00Z').getUTCDay()]} {dateLabel(e.date).slice(0, 6)}</span> · {time12(e.time)} ET</small>
             </span>
             <span className={'mo-when ' + (e.days <= 2 ? 'soon' : '')}>{whenLabel(e.days)}</span>

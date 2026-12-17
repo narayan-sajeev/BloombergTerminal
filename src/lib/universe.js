@@ -21,7 +21,7 @@ export const WATCH_NOTE =
 
 /** Which economic indicators each scheduled release updates (FRED ids from ECO); the dates themselves
  *  come live from the Fed and BLS schedule pages (/api/calendar). */
-export const EVENT_SERIES = { FOMC: ['DFF'], CPI: ['CPIAUCSL', 'CPILFESL'], JOBS: ['UNRATE', 'PAYEMS'] };
+export const EVENT_SERIES = { FOMC: ['DFF'], CPI: ['CPIAUCSL', 'CPILFESL'], JOBS: ['UNRATE', 'PAYEMS'], PCE: ['PCEPILFE'], GDP: ['A191RL1Q225SBEA'] };
 
 /** Benchmark used for beta, relative returns and comparisons. */
 export const BENCH = 'SPY';

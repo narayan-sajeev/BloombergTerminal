@@ -159,6 +159,18 @@ class ReleaseCalendar(unittest.TestCase):
         self.assertEqual(ev[1]["ref"], "with economic projections")  # starred = projections
         self.assertNotIn("2027-10-27", [e["date"] for e in ev])  # strategy meeting: no decision
 
+    BEA = """<table><thead><tr><th>Year 2026</th><th>Release</th></tr></thead><tbody>
+      <tr><td>December 23<br>8:30 AM</td><td>News</td><td>GDP (Third Estimate), Industries, Corporate Profits, State GDP, and State Personal Income, 3rd Quarter 2026</td></tr>
+      <tr><td>December 23<br>8:30 AM</td><td>News</td><td>Personal Income and Outlays, November 2026</td></tr>
+      <tr><td>January 8<br>8:30 AM</td><td>News</td><td>U.S. International Trade in Goods and Services, November 2026</td></tr>
+      <tr><td>January 28<br>8:30 AM</td><td>News</td><td>GDP (Advance Estimate), 4th Quarter and Year 2026</td></tr>
+      </tbody></table>"""
+
+    def test_bea_schedule_gdp_and_pce(self):
+        ev = ts.parse_bea(self.BEA)
+        self.assertEqual([(e["date"], e["kind"], e["ref"]) for e in ev],
+                         [("2026-12-23", "GDP", "Q3 third"), ("2026-12-23", "PCE", "Nov"), ("2027-01-28", "GDP", "Q4 advance")])  # trade release skipped, year rolls over
+
     def test_bls_schedule_table(self):
         ev = ts.parse_bls_schedule(self.BLS, "CPI", "CPI inflation")
         self.assertEqual([(e["date"], e["time"], e["ref"]) for e in ev], [("2027-01-13", "08:30", "Dec"), ("2027-06-10", "08:30", "May"), ("2027-10-14", "08:30", "Sep")])

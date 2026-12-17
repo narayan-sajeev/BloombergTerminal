@@ -90,8 +90,8 @@ if news and news["items"]:
             pass
     report(previews > 0, "news previews (first 6 headlines)", 0, f"{previews}/6 readable (paywalled sites fall back to the summary)")
 
-check("release calendar (Fed, BLS)", "/api/calendar",
-      lambda j: (need(len(j["events"]) > 0, "no events"), f"{len(j['events'])} events" + (f", unreadable: {', '.join(j['errors'])}" if j.get("errors") else ""))[1])
+check("release calendar (Fed, BLS, BEA)", "/api/calendar",
+      lambda j: (need(len(j["events"]) > 0, "no events"), f"{len(j['events'])} events: " + ", ".join(f"{k} {sum(1 for e in j['events'] if e['kind'] == k)}" for k in ("FOMC", "CPI", "JOBS", "PCE", "GDP")) + (f" · unreadable: {', '.join(j['errors'])}" if j.get("errors") else ""))[1])
 check("Treasury curve", "/api/curve", lambda j: (need(len(j["rows"]) > 100, "short curve history"), f"{len(j['rows'])} days, latest {j['dates'][-1]}")[1])
 check("FRED economic data (CPI, unemployment)", "/api/fred?ids=CPIAUCSL,UNRATE",
       lambda j: (need(all(k in j["series"] for k in ("CPIAUCSL", "UNRATE")), f"missing: {j.get('errors')}"), "both series, CPI through " + j["series"]["CPIAUCSL"]["dates"][-1])[1])

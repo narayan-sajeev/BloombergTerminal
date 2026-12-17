@@ -139,7 +139,7 @@ export function ECOView({ tick }) {
       <div className="eco-col">
         <div className="scroll">
           <div className="tsc"><table className="t">
-            <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th>{cal && <th title="Next scheduled release (Fed and BLS calendars)">NEXT</th>}<th className="l">TREND</th></tr></thead>
+            <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th>{cal && <th title="Next scheduled release (Fed, BLS and BEA calendars)">NEXT</th>}<th className="l">TREND</th></tr></thead>
             <tbody>{ECO.map((d) => {
               const s = series[d.id], n = s ? s.v.length : 0, last = n ? s.v[n - 1] : null, prev = n > 1 ? s.v[n - 2] : null;
               const head = d.g !== group ? (group = d.g) : null;

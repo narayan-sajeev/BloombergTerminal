@@ -543,12 +543,15 @@ def news(s):
 
 # --------------------------------------------------------------------------- economic release calendar
 # Read live from the agencies' own schedule pages, so the dates never need updating by hand:
-# the Fed's FOMC calendar and BLS's release schedules for CPI and the jobs report. If a page can't
+# the Fed's FOMC calendar, BLS's schedules for CPI and the jobs report, and BEA's for GDP and PCE. If a page can't
 # be read, its events are simply left out (and the calendar hides when there are none).
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 BLS_SCHEDULES = {"CPI": ("https://www.bls.gov/schedule/news_release/cpi.htm", "CPI inflation"),
                  "JOBS": ("https://www.bls.gov/schedule/news_release/empsit.htm", "Jobs report (payrolls, unemployment)")}
 _MONTHS = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
+# BEA's schedule: this year's page and next year's (GDP and Personal Income and Outlays, which has PCE inflation)
+BEA_SCHEDULES = ["https://www.bea.gov/news/schedule", "https://www.bea.gov/news/schedule/next-year"]
+_MONTH_RE = r"(January|February|March|April|May|June|July|August|September|October|November|December)"
 
 
 def _page_text(raw):
@@ -595,6 +598,35 @@ def parse_bls_schedule(raw, kind, name):
     return out
 
 
+def parse_bea(raw):
+    """BEA's release schedule table: a 'Year 2027' heading, then rows of date, time, type and title
+    ('April 29 8:30 AM News GDP (Advance Estimate), 1st Quarter 2027'). Only GDP and Personal Income
+    and Outlays (the PCE price index) are kept."""
+    text, out = _page_text(raw), []
+    yh = re.search(r"\bYear (20\d\d)\b", text)
+    if not yh:
+        return out
+    year, last_mon = int(yh.group(1)), 0
+    rows = list(re.finditer(_MONTH_RE + r" (\d{1,2}) (\d{1,2}):(\d{2}) ([AP]M) (?:News|Data|Article|Visual)?\s*", text[yh.end():]))
+    body = text[yh.end():]
+    for k, m in enumerate(rows):
+        title = body[m.end(): rows[k + 1].start() if k + 1 < len(rows) else m.end() + 200].strip(" |")
+        mon = _MONTHS[m.group(1)[:3].lower()]
+        if mon < last_mon:  # the table runs past December into the next year
+            year += 1
+        last_mon = mon
+        h = int(m.group(3)) % 12 + (12 if m.group(5) == "PM" else 0)
+        when = {"date": dt.date(year, mon, int(m.group(2))).isoformat(), "time": f"{h:02d}:{m.group(4)}"}
+        g = re.match(r"GDP \((Advance|Second|Third)[^)]*\)[^,]*,\s*(?:\d(?:st|nd|rd|th) Quarter)?", title)
+        q = re.search(r"(\d)(?:st|nd|rd|th) Quarter", title)
+        if g and q:
+            out.append({**when, "kind": "GDP", "name": "GDP", "ref": f"Q{q.group(1)} {g.group(1).lower()}"})
+        elif title.startswith("Personal Income and Outlays"):
+            pm = re.search(_MONTH_RE, title[len("Personal Income and Outlays"):])
+            out.append({**when, "kind": "PCE", "name": "PCE inflation", "ref": pm.group(1)[:3] if pm else ""})
+    return out
+
+
 def calendar():
     def load():
         events, errors = [], {}
@@ -607,10 +639,15 @@ def calendar():
                 events += parse_bls_schedule(http_get(url, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"), kind, name)
             except (Upstream, NotFound) as e:
                 errors[kind] = str(e)
+        for url in BEA_SCHEDULES:
+            try:
+                events += parse_bea(http_get(url, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"))
+            except (Upstream, NotFound) as e:
+                errors["BEA " + url.rsplit("/", 1)[-1]] = str(e)
         if not events:
             raise Upstream("release schedules unavailable: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
         events = sorted({(e["date"], e["time"], e["kind"]): e for e in events}.values(), key=lambda e: (e["date"], e["time"]))
-        return {"events": events, "errors": errors, "source": "Federal Reserve FOMC calendar, BLS release schedules"}
+        return {"events": events, "errors": errors, "source": "Federal Reserve FOMC calendar, BLS and BEA release schedules"}
     return CACHE.get(("calendar",), 12 * 3600, load)
 
 
