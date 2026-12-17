@@ -1,6 +1,6 @@
 /* Colors follow the classic terminal look: black screen, amber labels, white values, yellow for the
    security and anything you type, green/red for up/down, thin rules under titles, outlined action buttons. */
-:root{--am:#FB8B1E;--yl:#F7D117;--wh:#FFFFFF;--mu:#7A7A7A;--up:#31D86A;--dn:#FF433D;--bl:#0068FF;--ln:#262626;--bg:#000}
+:root{--am:#FB8B1E;--yl:#F7D117;--wh:#FFFFFF;--mu:#7A7A7A;--up:#00E64D;--dn:#FF2B2B;--bl:#0068FF;--ln:#262626;--bg:#000}
 *{box-sizing:border-box}
 html,body,#root{height:100%;margin:0;background:#000;color:#fff}
 body{font-family:"SF Mono",Menlo,Consolas,"Liberation Mono","DejaVu Sans Mono",monospace;font-size:12px;overflow:hidden;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
@@ -175,7 +175,7 @@ table.t{border-collapse:collapse;width:100%}
 .cmpg .t td,.cmpg .t th{padding:1px 5px}
 .quilt td{line-height:1.25;padding:2px 6px;font-size:11px;min-width:62px;vertical-align:top}
 .anr-big{padding:4px 0 6px}.anr-big b{font-size:18px;letter-spacing:1px}
-.gauge{position:relative;height:16px;margin:2px 0 8px;background:linear-gradient(90deg,#1fae55,#6fd88f 25%,#777 50%,#ff7a5c 75%,#FF433D);display:flex;justify-content:space-between;align-items:flex-end}
+.gauge{position:relative;height:16px;margin:2px 0 8px;background:linear-gradient(90deg,#1fae55,#6fd88f 25%,#777 50%,#ff7a5c 75%,#FF2B2B);display:flex;justify-content:space-between;align-items:flex-end}
 .gauge span{font-size:9px;color:#000;font-weight:700;padding:0 4px}
 .gauge i{position:absolute;top:-3px;width:4px;height:22px;background:#fff;box-shadow:0 0 0 1px #000}
 .stack{display:flex;height:16px;margin:0 0 6px;overflow:hidden}

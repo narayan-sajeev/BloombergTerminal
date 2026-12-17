@@ -149,7 +149,7 @@ export function Spark({ vals, h = 46, color }) {
   if (hi === lo) hi = lo + 1;
   const W = 300, pts = vals.map((v, i) => `${((i / (vals.length - 1)) * W).toFixed(1)},${(((hi - v) / (hi - lo)) * (h - 4) + 2).toFixed(1)}`).join(' ');
   const up = vals[vals.length - 1] >= vals[0];
-  return <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: h, display: 'block' }}><polyline points={pts} fill="none" stroke={color || (up ? '#31D86A' : '#FF433D')} strokeWidth="1.2" vectorEffect="non-scaling-stroke" /></svg>;
+  return <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" style={{ width: '100%', height: h, display: 'block' }}><polyline points={pts} fill="none" stroke={color || (up ? '#00E64D' : '#FF2B2B')} strokeWidth="1.2" vectorEffect="non-scaling-stroke" /></svg>;
 }
 
 /** Inline horizontal bar for tables; v in [-max, max]. */
@@ -159,14 +159,14 @@ export function Bar({ v, max, w = 80, one }) {
   const f = Math.min(1, Math.abs(v) / max) * (w / 2);
   return (
     <span className="hbar" style={{ width: w }}>
-      <i style={{ left: v >= 0 ? w / 2 : w / 2 - f, width: f, background: v >= 0 ? '#31D86A' : '#FF433D' }} />
+      <i style={{ left: v >= 0 ? w / 2 : w / 2 - f, width: f, background: v >= 0 ? '#00E64D' : '#FF2B2B' }} />
       <b style={{ left: w / 2 }} />
     </span>
   );
 }
 
 /** Background color for a heatmap cell; v in [-1, 1]. */
-export const heat = (v) => (!Number.isFinite(v) ? 'transparent' : v >= 0 ? `rgba(49,216,106,${(0.06 + 0.5 * Math.min(1, v)).toFixed(3)})` : `rgba(255,67,61,${(0.06 + 0.5 * Math.min(1, -v)).toFixed(3)})`);
+export const heat = (v) => (!Number.isFinite(v) ? 'transparent' : v >= 0 ? `rgba(0,230,77,${(0.06 + 0.5 * Math.min(1, v)).toFixed(3)})` : `rgba(255,43,43,${(0.06 + 0.5 * Math.min(1, -v)).toFixed(3)})`);
 
 /** Load something async with loading / error state; reloads when deps change. */
 export function useAsync(fn, deps) {
