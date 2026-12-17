@@ -541,6 +541,79 @@ def news(s):
     return CACHE.get(("news", s), 300, load, disk=False)
 
 
+# --------------------------------------------------------------------------- economic release calendar
+# Read live from the agencies' own schedule pages, so the dates never need updating by hand:
+# the Fed's FOMC calendar and BLS's release schedules for CPI and the jobs report. If a page can't
+# be read, its events are simply left out (and the calendar hides when there are none).
+FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+BLS_SCHEDULES = {"CPI": ("https://www.bls.gov/schedule/news_release/cpi.htm", "CPI inflation"),
+                 "JOBS": ("https://www.bls.gov/schedule/news_release/empsit.htm", "Jobs report (payrolls, unemployment)")}
+_MONTHS = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
+
+
+def _page_text(raw):
+    """HTML -> one line of plain text with tags replaced by spaces (enough for these schedule pages)."""
+    t = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", t))).strip()
+
+
+def parse_fomc(raw):
+    """FOMC meetings from the Fed's calendar page: each year's section ("2027 FOMC Meetings") lists
+    months and day ranges ("January 26-27", "Apr/May 30-1", "* " marks projections). The rate decision
+    is on the last day; a meeting described as a strategy meeting has no decision and is skipped."""
+    text, out = _page_text(raw), []
+    heads = list(re.finditer(r"\b(20\d\d) FOMC Meetings\b", text))
+    for k, h in enumerate(heads):
+        year, body = int(h.group(1)), text[h.end(): heads[k + 1].start() if k + 1 < len(heads) else len(text)]
+        ms = list(re.finditer(r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+                              r"(?:/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)? (\d{1,2})-(\d{1,2})(\*?)", body))
+        for j, m in enumerate(ms):
+            after = body[m.end(): ms[j + 1].start() if j + 1 < len(ms) else len(body)][:200]
+            if re.search(r"strategy", after, re.I) or re.search(r"cancel", after, re.I):
+                continue
+            mon = _MONTHS[(m.group(2) or m.group(1))[:3].lower()]
+            try:
+                d = dt.date(year, mon, int(m.group(4)))
+            except ValueError:
+                continue
+            out.append({"date": d.isoformat(), "time": "14:00", "kind": "FOMC", "name": "FOMC rate decision",
+                        "ref": "with economic projections" if m.group(5) else ""})
+    return out
+
+
+def parse_bls_schedule(raw, kind, name):
+    """A BLS 'Schedule of Releases' table: rows of reference month, release date and time, e.g.
+    'December 2026  Jan. 13, 2027  08:30 AM'."""
+    out = []
+    for m in re.finditer(r"\b([A-Z][a-z]+) (20\d\d) ([A-Z][a-z]{2,8})\.? (\d{1,2}), (20\d\d) (\d{1,2}):(\d{2}) ([AP]M)", _page_text(raw)):
+        ref, mon = m.group(1)[:3], _MONTHS.get(m.group(3)[:3].lower())
+        if not mon or ref.lower() not in _MONTHS:
+            continue
+        h = int(m.group(6)) % 12 + (12 if m.group(8) == "PM" else 0)
+        out.append({"date": dt.date(int(m.group(5)), mon, int(m.group(4))).isoformat(), "time": f"{h:02d}:{m.group(7)}",
+                    "kind": kind, "name": name, "ref": ref})
+    return out
+
+
+def calendar():
+    def load():
+        events, errors = [], {}
+        try:
+            events += parse_fomc(http_get(FOMC_URL, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"))
+        except (Upstream, NotFound) as e:
+            errors["FOMC"] = str(e)
+        for kind, (url, name) in BLS_SCHEDULES.items():
+            try:
+                events += parse_bls_schedule(http_get(url, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"), kind, name)
+            except (Upstream, NotFound) as e:
+                errors[kind] = str(e)
+        if not events:
+            raise Upstream("release schedules unavailable: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
+        events = sorted({(e["date"], e["time"], e["kind"]): e for e in events}.values(), key=lambda e: (e["date"], e["time"]))
+        return {"events": events, "errors": errors, "source": "Federal Reserve FOMC calendar, BLS release schedules"}
+    return CACHE.get(("calendar",), 12 * 3600, load)
+
+
 # --------------------------------------------------------------------------- article excerpts
 # The news pop-up shows the opening paragraphs of a story under its headline. Only links that came
 # from the news feed above can be fetched (so the server can't be used to fetch arbitrary pages),
@@ -2297,6 +2370,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/news": lambda: news(need(",".join(sym_list("s", 6)), "missing symbol")),
                 "/api/universe": universe,
                 "/api/curve": curve,
+                "/api/calendar": calendar,
                 "/api/fred": lambda: fred([i for i in (qs.get("ids") or "").split(",") if re.match(r"^[A-Z0-9]{2,30}$", i)][:20]),
                 "/api/fin": lambda: fin(sym()),
                 "/api/filings": lambda: filings(sym()),

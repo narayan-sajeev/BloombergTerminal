@@ -162,6 +162,8 @@ table.t{border-collapse:collapse;width:100%}
 .eco-mini{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0}
 .eco-mini>.btn.eco-exp{position:absolute;top:3px;right:4px;z-index:2}
 .eco-step{display:flex;gap:6px;align-items:center}
+/* Macro > Overview: upcoming releases on one line */
+.evs{gap:16px}.evs .ev{white-space:nowrap}
 @media (max-width:1100px){.row2,.split2,.movg{grid-template-columns:minmax(0,1fr)}}
 /* narrower desktop windows: drop the London and Tokyo clocks so the command line keeps its room */
 @media (max-width:1360px){.clocks .clk:nth-of-type(n+3){display:none}}
@@ -292,7 +294,7 @@ select.inp{height:20px;color:var(--yl)}
   .t tr.grp td>span{position:sticky;left:6px;display:inline-block}
   .tsc{display:block;overflow-x:auto;flex:none;max-width:100%}
   /* CSV export isn't useful on a phone; the footer keeps just the live status and pause */
-  .p-work .ph .btn{display:none}
+  .p-work .ph .btn.exp{display:none}
   .bottom>.mut{display:none}
 }
 /* news pop-up: the story's opening paragraphs */

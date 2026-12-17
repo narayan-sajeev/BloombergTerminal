@@ -7,8 +7,40 @@ keys and no accounts.
 **Live version:** [bloombergterminal.onrender.com](https://bloombergterminal.onrender.com), nothing to
 install. You can also run it on your own computer with Python 3 (see [Quick start](#quick-start)).
 
+![The terminal: watchlist, news and a security chart](docs/demo.gif)
+
+| | |
+|---|---|
+| ![Security chart](docs/screenshots/security-chart.png) | ![Macro overview](docs/screenshots/macro-overview.png) |
+| ![Markets: movers](docs/screenshots/markets-movers.png) | ![Macro: economy](docs/screenshots/macro-economy.png) |
+
 - `market-terminal.html`: the whole UI in one self-contained file (React and charts bundled in, no CDN)
 - `terminal_server.py`: a small helper, Python standard library only (plus the `curl` that ships with macOS, Windows 10+ and Linux, used for FRED), that fetches and caches the data
+
+## What I built and why
+
+I wanted the parts of a Bloomberg terminal I actually use every day, the market overview, a fast
+security page, the macro picture, without a $30,000-a-year subscription or a pile of API keys.
+Some decisions that shaped it:
+
+- **One information terminal, not a trading toy.** I removed portfolio tracking, backtesting,
+  technical indicators and options along the way. Each was more code than insight for what this is
+  for: seeing what markets are doing and why.
+- **Every question has one obvious home.** Stocks live on MARKETS (indices, sectors, movers,
+  earnings, screener), everything else on MACRO (rates, currencies, commodities, crypto, the
+  economy and the release calendar); funds on ETFS; side-by-side analysis in COMPARE. Plain words
+  work in the command line (`movers`, `yield curve`, `aapl chart`), and every screen has its own
+  link.
+- **Never show an empty view.** Chart ranges longer than a security's history, comparison periods a
+  young fund can't fill, a dividend section for a non-payer, event markers too dense to read: none
+  of them are offered at all.
+- **Fast without paid data.** The page appears once the opening security loads; the watchlist and
+  then every other screen's data load in the background in order of what people open next. Live
+  quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
+  and paused while the tab is hidden.
+- **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
+  Federal Reserve and BLS calendars (read live, so nothing needs updating by hand). Simulated data is always labeled, and a smoke test
+  (`scripts/smoke_test.py`) checks every live source end to end.
 
 ## Quick start
 
@@ -71,6 +103,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched (always the case on the live version) |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
+| Economic release calendar | Federal Reserve FOMC calendar page and BLS release schedules (CPI, jobs report) | Read live from the agencies' pages and kept 12 hours, so the dates never need updating. If the pages can't be read, the calendar simply doesn't appear |
 | Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time. Older filing pages are read too (up to 12), since heavy filers such as banks list under a year of filings in the main feed; those pages are kept on disk for a month |
@@ -89,11 +122,15 @@ or crypto (`BTC-USD`). Everything else is four equal buttons in the top bar (Com
 |---|---|---|
 | **Security** (the current ticker) | Type a ticker, or click any row anywhere | Overview (with dividends) · Chart · Financials · Analysts · Ownership & Filings (stocks; ETFs and others get Overview and Chart) |
 | **Markets** (stocks) | `MKTS` or F2 | Indices · Sectors · Movers (S&P 500 gainers, losers, most active, unusual volume) · Earnings (S&P 500 reports over the next two weeks) · Screener (filter and sort the S&P 500) |
-| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
+| **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table, plus the next Fed decisions, CPI prints and jobs reports) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (with each indicator's next release date; click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
 | **ETFs** | `ETF` or F4 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
 | **Compare** | `COMP VOO QQQ SCHD`, COMPARE ▸ on a security, or ticked rows on ETFS; `RV <T>` (valuation vs sector peers), `CORR` (major asset classes) | Summary (with correlation) · Growth · Annual · Rolling · Drawdown · Holdings · Valuation; tabs and periods the common history can't fill are hidden |
 
 The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
+
+Every screen has its own link, so you can bookmark it or send it: the address bar always shows it
+(`#AAPL/GP` is Apple's chart, `#MKTS/MOST` the movers, `#MACRO/ECO` the economy, `#COMP/VOO,QQQ` a
+comparison), and LINK in the workspace header copies it.
 
 While you're on one screen, the data behind the others loads in the background (the current
 security's tabs first, then Markets, Macro and ETFs, two requests at a time and paused
@@ -200,7 +237,20 @@ previous snapshot stays. To refresh it by hand: **Actions** tab → **Screener d
 npm install
 npm run build     # bundles src/ into market-terminal.html
 npm test          # JS analytics tests + Python server tests (no network)
+python3 scripts/smoke_test.py            # with the server running: checks every live data source
+python3 scripts/capture_screenshots.py   # with the server running: README screenshots and demo GIF
 ```
+
+The screenshot script needs Playwright and Pillow once. The simplest way on a Mac is a virtual
+environment in the project folder:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install playwright pillow && python -m playwright install chromium
+python scripts/capture_screenshots.py    # with the server running in another window
+```
+
+It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the README shows them.
 
 | Path | Contents |
 |---|---|
@@ -209,6 +259,7 @@ npm test          # JS analytics tests + Python server tests (no network)
 | `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), command parser, defaults (`universe.js`), simulator |
 | `tests/` | `analytics.test.mjs` and `test_server.py` |
 | `scripts/screener_snapshot.py`, `.github/workflows/screener-data.yml` | The daily screener snapshot for the live version |
+| `scripts/smoke_test.py`, `scripts/capture_screenshots.py` | Live end-to-end check of every data source; README screenshots |
 
 ## Known limits
 

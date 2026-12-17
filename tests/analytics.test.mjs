@@ -76,3 +76,21 @@ test('rolling returns, yearly returns, rebase, overlap', () => {
   const o = holdingsOverlap([{ sym: 'A', w: 0.1 }, { sym: 'B', w: 0.05 }], [{ sym: 'A', w: 0.07 }, { sym: 'C', w: 0.2 }]);
   assert.ok(Math.abs(o.w - 0.07) < 1e-12 && o.n === 1);
 });
+
+// ---------------------------------------------------------------- economic release calendar
+import { upcoming, nextFor, time12, whenLabel } from '../src/lib/calendar.js';
+test('release calendar helpers: future events only, series mapping, labels', () => {
+  const list = [
+    { date: '2000-01-07', time: '08:30', kind: 'JOBS' },
+    { date: '2099-01-08', time: '08:30', kind: 'JOBS', ref: 'Dec' },
+    { date: '2099-01-13', time: '08:30', kind: 'CPI', ref: 'Dec' },
+    { date: '2099-01-27', time: '14:00', kind: 'FOMC' },
+  ];
+  assert.deepEqual(upcoming(5, 1e6, list).map((e) => e.kind), ['JOBS', 'CPI', 'FOMC']); // the past one is dropped
+  assert.equal(nextFor('CPILFESL', list).date, '2099-01-13');
+  assert.equal(nextFor('UNRATE', list).kind, 'JOBS');
+  assert.equal(nextFor('DFF', list).kind, 'FOMC');
+  assert.equal(nextFor('T10Y2Y', list), null); // daily market series have no scheduled release
+  assert.equal(time12('14:00'), '2:00 PM'); assert.equal(time12('08:30'), '8:30 AM');
+  assert.equal(whenLabel(0), 'TODAY'); assert.equal(whenLabel(1), 'TOMORROW'); assert.equal(whenLabel(9), 'IN 9 DAYS');
+});

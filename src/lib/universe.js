@@ -19,6 +19,10 @@ export const WATCH_NOTE =
   'U.S. headline indices and the VIX; today\'s biggest S&P 500 gainers and losers (refreshed every 30 seconds; click a heading for the full lists); ' +
   'and the main European and Asian indices. Rates, currencies, commodities and crypto are on MACRO.';
 
+/** Which economic indicators each scheduled release updates (FRED ids from ECO); the dates themselves
+ *  come live from the Fed and BLS schedule pages (/api/calendar). */
+export const EVENT_SERIES = { FOMC: ['DFF'], CPI: ['CPIAUCSL', 'CPILFESL'], JOBS: ['UNRATE', 'PAYEMS'] };
+
 /** Benchmark used for beta, relative returns and comparisons. */
 export const BENCH = 'SPY';
 

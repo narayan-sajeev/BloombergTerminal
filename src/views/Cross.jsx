@@ -5,6 +5,7 @@ import { trailingReturns, logReturns, std } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, fbp, cls, MON, dateLabel } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { MONITORS } from '../lib/universe.js';
+import { upcoming, whenLabel, time12 } from '../lib/calendar.js';
 import { Canvas, Head, Seg, Note, Empty, Loading, Bar, Spark, heat, useAsync } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -62,6 +63,7 @@ export function MONView({ kind, onPick, tick, onTab }) {
     <div>
       <Head title={def.title} right={<><span className="mut">BAR:</span><Seg opts={PERIODS} val={p} set={setP} />{!mixed && <Seg opts={[[false, multi ? 'GROUPED' : 'BY SIZE'], [true, 'RANKED']]} val={rank} set={setRank} title={multi ? 'GROUPED: by region, best to worst within each · RANKED: one list, best to worst' : 'BY SIZE: largest first · RANKED: best to worst over the selected period'} />}</>} />
       {mixed && <CurveStrip onTab={onTab} />}
+      {mixed && <EventStrip onTab={onTab} />}
       <div className="tsc"><table className="t">
         <thead><tr>{rank && <th className="l">#</th>}<th className="l">NAME</th><th className="l">{colLabel}</th>{rank && multi && <th className="l">GROUP</th>}{kind === 'CRYPTO' && <th>MKT CAP</th>}<th>LAST</th>
           {PERIODS.map((k) => <th key={k} className={'click' + (k === p ? ' amb' : '')} onClick={() => setP(k)}>{k}{['3Y', '5Y'].includes(k) ? ' ANN' : ''}</th>)}
@@ -106,6 +108,25 @@ function CurveStrip({ onTab }) {
       <span><span className="mut">2s10s</span> <span className={s210 < 0 ? 'neg' : 'w'}>{s210 > 0 ? '+' : ''}{s210}bp</span></span>
       <span><span className="mut">3M–10Y</span> <span className={s310 < 0 ? 'neg' : 'w'}>{s310 > 0 ? '+' : ''}{s310}bp{s310 < 0 ? ' INVERTED' : ''}</span></span>
       <span className="sp" />{!curveIsReal() && <span className="mut">MODELED</span>}<span className="nm">RATES ▸</span>
+    </div>
+  );
+}
+
+/** Macro overview: the next scheduled Fed decisions, CPI prints and jobs reports, linking to ECONOMY. */
+function EventStrip({ onTab }) {
+  const ev = upcoming(5, 45);
+  if (!ev.length) return null; // no schedule (simulated mode, or the agencies' pages couldn't be read)
+  const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  return (
+    <div className="sub evs" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve and BLS calendars. Click to see the indicators on ECONOMY.">
+      <span className="amb b">UPCOMING</span>
+      {ev.map((e) => (
+        <span key={e.kind + e.date} className="click ev" onClick={() => onTab && onTab('ECONOMY')}>
+          <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{e.kind === 'FOMC' ? 'FED' : e.kind}</b>{e.ref && e.kind !== 'FOMC' ? <span className="mut"> ({e.ref})</span> : null}
+          {' '}<span className="dim">{WD[new Date(e.date + 'T12:00:00Z').getUTCDay()]} {dateLabel(e.date).slice(0, 6)} {time12(e.time)}</span>
+          {' '}<span className={e.days <= 2 ? 'amb' : 'mut'}>{whenLabel(e.days)}</span>
+        </span>
+      ))}
     </div>
   );
 }

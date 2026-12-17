@@ -24,8 +24,34 @@ import { ANRView, EEView, HDSView } from './views/Analyst.jsx';
 import { MONView } from './views/Cross.jsx';
 import { MOVView, EARNView, useSP500 } from './views/Movers.jsx';
 import { prefetchScreens, prefetchSecurity } from './lib/prefetch.js';
+import { loadCalendar } from './lib/calendar.js';
 
 const KEYS = { hist: 'mt.history', prefs: 'mt.prefs', watch: 'mt.watch' };
+
+/**
+ * Shareable links: the address bar always reflects what's on screen, e.g. #AAPL/GP (AAPL's chart),
+ * #MKTS/MOST (movers), #MACRO/ECO (economy), #ETF/BONDS, #COMP/VOO,QQQ. Opening such a link, or
+ * editing the hash, goes there. The codes are the same ones the command line accepts.
+ */
+const START_HASH = typeof location !== 'undefined' ? location.hash : '';
+const codeOf = (tabs, name) => (tabs.find((t) => t[0] === name) || [])[1];
+function hashFor(n) {
+  if (n.screen === 'SEC') return `#${encodeURIComponent(n.active)}/${codeOf(SEC_TABS, n.secTab) || 'DES'}`;
+  if (n.screen === 'MKTS') return `#MKTS/${codeOf(MKT_TABS, n.mktTab) || 'WEI'}`;
+  if (n.screen === 'MACRO') return `#MACRO/${codeOf(MACRO_TABS, n.macroTab) || 'BTMM'}`;
+  if (n.screen === 'ETF') return `#ETF/${encodeURIComponent(n.etfTab)}`;
+  if (n.screen === 'COMP' && n.comp) return `#COMP/${n.comp.syms.map(encodeURIComponent).join(',')}`;
+  return '';
+}
+/** The command a link stands for (run through the normal command router), or null. */
+function commandForHash(h) {
+  const [a, b = ''] = (h || '').replace(/^#/, '').split('/').map((x) => decodeURIComponent(x).toUpperCase());
+  if (!a) return null;
+  if (a === 'MKTS' || a === 'MACRO') return b || a;
+  if (a === 'ETF') return 'ETF ' + b;
+  if (a === 'COMP') return b ? 'COMP ' + b.split(',').join(' ') : null;
+  return isSym(a) ? `${b || 'DES'} ${a}` : null;
+}
 // storage left by the portfolio feature in earlier versions; cleared once at startup
 const OLD_KEYS = ['mt.portfolio.v3', 'mt.portfolio.v2', 'mt.portfolio', 'nokey-terminal.portfolio'];
 /** Your own watchlist tickers, saved in this browser. */
@@ -161,7 +187,10 @@ function App() {
     if (h.prev && !h.restoring && h.prevKey !== navKey) {
       h.back.push(h.prev); h.fwd = [];
       if (h.back.length > 100) h.back.shift();
-      try { window.history.pushState({ mt: h.back.length }, ''); } catch (e) { /* history API unavailable */ }
+      try { window.history.pushState({ mt: h.back.length }, '', hashFor(nav) || location.pathname + location.search); } catch (e) { /* history API unavailable */ }
+    } else {
+      // first screen, or a step back/forward: keep the address in step without adding an entry
+      try { window.history.replaceState({ ...(window.history.state || {}), mt: h.back.length }, '', hashFor(nav) || location.pathname + location.search); } catch (e) { /* history API unavailable */ }
     }
     h.restoring = false;
     h.prev = nav; h.prevKey = navKey;
@@ -180,6 +209,8 @@ function App() {
   useEffect(() => {
     // each browser entry records how many steps lie behind it, which tells back from forward
     const on = (e) => {
+      // an entry we didn't make (a hash typed or pasted into the address bar): go where it points
+      if (!e.state || e.state.mt == null) { const c = commandForHash(location.hash); if (c) runRef.current(c); return; }
       const at = (e.state && e.state.mt) || 0, n = hist2.current.back.length;
       if (at < n) stepRef.current.stepBack(); else if (at > n) stepRef.current.stepFwd();
     };
@@ -199,6 +230,8 @@ function App() {
   useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab }), [gpOpt, secTab]);
   useEffect(() => { if (!status) return; const id = setTimeout(() => setStatus(null), status.err ? 9000 : 5000); return () => clearTimeout(id); }, [status]);
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
+  // opened from a shared link: go there once the page is up
+  useEffect(() => { const c = commandForHash(START_HASH); if (c) setTimeout(() => runRef.current(c), 0); }, []);
   // refresh the ETF ranking (ETFS screen, theme lookups) without holding up startup
   useEffect(() => { loadETFAssets().then((ok) => ok && setTick((t) => t + 1)); }, []);
   // today's S&P 500 movers for the watchlist, refreshed every 30 seconds
@@ -217,7 +250,7 @@ function App() {
       if (!on) return;
       setTick((t) => t + 1);
       if (bad.length) err(`NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`);
-      await Promise.all([loadCurve(), ensureAll(topHoldings().map((h) => h.sym))]);
+      await Promise.all([loadCurve(), loadCalendar(), ensureAll(topHoldings().map((h) => h.sym))]);
       if (!on) return;
       setTick((t) => t + 1);
       prefetchScreens();
@@ -257,7 +290,7 @@ function App() {
       const vis = () => { if (!document.hidden) f(); };
       document.addEventListener('visibilitychange', vis);
       // the Treasury curve is daily data: re-check it hourly so a page left open stays current
-      const cid = setInterval(() => loadCurve().then(() => setTick((t) => t + 1)), 3600e3);
+      const cid = setInterval(() => Promise.all([loadCurve(), loadCalendar()]).then(() => setTick((t) => t + 1)), 3600e3);
       return () => { clearInterval(id); clearInterval(cid); document.removeEventListener('visibilitychange', vis); pollRef.current = null; };
     }
     const id = setInterval(() => { simTick(); setTick((t) => t + 1); }, 1500);
@@ -469,7 +502,9 @@ function App() {
         <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className={live ? 'lb' : 'mut'}>{live ? (isLive() ? '● LIVE' : '● SIM') : '❚❚ PAUSED'}</span>}>
           <Watchlist active={active} onPick={pick} onCmd={run} tick={tick} mine={myList} movers={movers.data ? movers.data.rows : null} moversErr={movers.err} />
         </Pane>
-        <Pane n={2} title={SCREENS.find((x) => x[0] === screen)[1]} cls="p-work" act={pane === 2} onFocus={() => setPane(2)} right={<button className="btn" title="Download this table as CSV" onClick={() => run('EXPORT')}>EXPORT</button>}>
+        <Pane n={2} title={SCREENS.find((x) => x[0] === screen)[1]} cls="p-work" act={pane === 2} onFocus={() => setPane(2)} right={<><button className="btn lnk" title="Copy a link to this screen (the address bar always has it too)" onClick={() => {
+          const u = location.href; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => note('LINK COPIED · ' + location.hash), () => note('LINK: ' + u));
+        }}>LINK</button><button className="btn exp" title="Download this table as CSV" onClick={() => run('EXPORT')}>EXPORT</button></>}>
           <ViewBoundary key={screen}>{vp}</ViewBoundary>
         </Pane>
         <Pane n={3} title="NEWS" cls="p-news" ctx={newsMode === 'MACRO' ? 'MARKETS' : active} act={pane === 3} onFocus={() => setPane(3)}
@@ -551,6 +586,8 @@ function Help({ go }) {
       <h3>OPTIONAL SHORTCUTS</h3>
       <p className="dim">Bloomberg-style codes that jump straight to a tab. Security tabs: {SEC_TABS.map(([t, ...c]) => `${t} (${c.join('/')})`).join(' · ')}. Markets tabs: {MKT_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}. Macro tabs: {MACRO_TABS.map(([t, c]) => `${t} (${c})`).join(' · ')}.</p>
       <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] !== 'SCREENS').map(row)}</tbody></table></div>
+      <h3>LINKS</h3>
+      <p>Every screen has its own address, so you can bookmark it or send it: the address bar always shows it (#AAPL/GP is Apple's chart, #MKTS/MOST the movers, #MACRO/ECO the economy) and LINK in the workspace header copies it.</p>
       <h3>KEYBOARD</h3>
       <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>

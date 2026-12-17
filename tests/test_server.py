@@ -139,6 +139,31 @@ class BatchQuotes(unittest.TestCase):
             ts.yahoo_auth_json, ts.one_quote, ts.CACHE = orig
 
 
+class ReleaseCalendar(unittest.TestCase):
+    FED = """<div class="panel"><h4><a id="x">2027 FOMC Meetings</a></h4>
+      <div class="row"><div class="fomc-meeting__month"><strong>January</strong></div><div class="fomc-meeting__date">26-27</div></div>
+      <div class="row"><div><strong>March</strong></div><div>16-17*</div><div>Press Conference</div></div>
+      <div class="row"><div><strong>Apr/May</strong></div><div>30-1</div></div>
+      <div class="row"><div><strong>October</strong></div><div>26-27</div><div>Monetary Policy Strategy Meeting</div></div>
+      <div class="row"><div><strong>November</strong></div><div>16-17*</div></div></div>
+      <div class="panel"><h4><a id="y">2026 FOMC Meetings</a></h4><div><strong>December</strong></div><div>8-9*</div>
+      <div>Minutes: PDF | HTML (Released December 30, 2026)</div></div>"""
+    BLS = """<table><tr><th>Reference Month</th><th>Release Date</th><th>Release Time</th></tr>
+      <tr><td>December 2026</td><td>Jan. 13, 2027</td><td>08:30 AM</td></tr>
+      <tr><td>May 2027</td><td>Jun. 10, 2027</td><td>08:30 AM</td></tr>
+      <tr><td>September 2027</td><td>Oct. 14, 2027</td><td>08:30 AM</td></tr></table>"""
+
+    def test_fomc_decisions_from_fed_page(self):
+        ev = ts.parse_fomc(self.FED)
+        self.assertEqual([e["date"] for e in ev], ["2027-01-27", "2027-03-17", "2027-05-01", "2027-11-17", "2026-12-09"])
+        self.assertEqual(ev[1]["ref"], "with economic projections")  # starred = projections
+        self.assertNotIn("2027-10-27", [e["date"] for e in ev])  # strategy meeting: no decision
+
+    def test_bls_schedule_table(self):
+        ev = ts.parse_bls_schedule(self.BLS, "CPI", "CPI inflation")
+        self.assertEqual([(e["date"], e["time"], e["ref"]) for e in ev], [("2027-01-13", "08:30", "Dec"), ("2027-06-10", "08:30", "May"), ("2027-10-14", "08:30", "Sep")])
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

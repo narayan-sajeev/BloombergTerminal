@@ -5,6 +5,7 @@ import { cagr } from '../lib/analytics.js';
 import { fx, fsg, fpct, fbig, cls, dateLabel, frac } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { ECO } from '../lib/universe.js';
+import { nextFor, whenLabel, time12, hasCalendar } from '../lib/calendar.js';
 import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync, usePan, useChartHintSeen } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -87,6 +88,7 @@ function EcoBig({ def, cur, onBack, onStep, prevDef, nextDef }) {
         {stat('VS 1 YEAR AGO', chg(latest, yAgo), cls(latest - yAgo), yAgo == null ? '' : `A year earlier ${fmtEco(def, yAgo)}`)}
         {stat(`${range} HIGH`, fmtEco(def, v[hi]), 'w', dateLabel(d[hi]))}
         {stat(`${range} LOW`, fmtEco(def, v[lo]), 'w', dateLabel(d[lo]))}
+        {(() => { const nx = nextFor(def.id); return nx ? stat('NEXT RELEASE', `${dateLabel(nx.date).slice(0, 6)} · ${whenLabel(nx.days)}`, nx.days <= 7 ? 'amb' : 'w', `${nx.name}${nx.ref ? ' (' + nx.ref + ')' : ''}, ${time12(nx.time)} ET`) : null; })()}
         <span className="sp" />
         <div className="eco-step">
           <button className="btn" disabled={!prevDef} onClick={() => onStep(-1)} title={prevDef ? prevDef.name : ''}>▲ PREV</button>
@@ -118,7 +120,7 @@ export function ECOView({ tick }) {
   if (!live) return NEEDS_SERVER('ECO');
   if (st.loading && !st.data) return <Loading what="ECONOMIC DATA FROM FRED" />;
   if (st.err) return <div className="empty"><span className="neg">FRED unavailable: {st.err}</span><br /><br /><button className="btn" onClick={() => setAttempt((a) => a + 1)}>RETRY</button> <span className="mut">The server window shows the detailed error.</span></div>;
-  const fmtV = fmtEco;
+  const fmtV = fmtEco, cal = hasCalendar();
   // the expanded view: one indicator across all of section 2, stepping through the ones with data
   const withData = ECO.filter((e) => series[e.id]), at = withData.findIndex((e) => e.id === sel);
   const back = () => setBig(false);
@@ -137,16 +139,17 @@ export function ECOView({ tick }) {
       <div className="eco-col">
         <div className="scroll">
           <div className="tsc"><table className="t">
-            <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th><th className="l">TREND</th></tr></thead>
+            <thead><tr><th className="l">INDICATOR</th><th>LATEST</th><th>PRIOR</th><th>CHANGE</th><th>AS OF</th>{cal && <th title="Next scheduled release (Fed and BLS calendars)">NEXT</th>}<th className="l">TREND</th></tr></thead>
             <tbody>{ECO.map((d) => {
               const s = series[d.id], n = s ? s.v.length : 0, last = n ? s.v[n - 1] : null, prev = n > 1 ? s.v[n - 2] : null;
               const head = d.g !== group ? (group = d.g) : null;
               return (
                 <React.Fragment key={d.id}>
-                  {head && <tr className="grp"><td colSpan={6}><span>{head}</span></td></tr>}
+                  {head && <tr className="grp"><td colSpan={cal ? 7 : 6}><span>{head}</span></td></tr>}
                   <tr className={'click' + (d.id === sel ? ' sel' : '')} onClick={() => open(d.id)}>
                     <td className="l w">{d.name}</td><td className="b">{fmtV(d, last)}</td><td className="dim">{fmtV(d, prev)}</td>
                     <td className={cls(last - prev)}>{last == null || prev == null ? '—' : fsg(last - prev, 2)}</td><td className="dim">{n ? dateLabel(s.dates[n - 1]) : '—'}</td>
+                    {cal && (() => { const nx = nextFor(d.id); return <td className={nx && nx.days <= 7 ? 'amb' : 'mut'} title={nx ? `${nx.name}${nx.ref ? ' (' + nx.ref + ')' : ''} · ${time12(nx.time)} ET · ${whenLabel(nx.days).toLowerCase()}` : 'No scheduled date on file'}>{nx ? dateLabel(nx.date).slice(0, 6) : '—'}</td>; })()}
                     <td className="l" style={{ width: 90 }}>{s && <Spark vals={s.v.slice(-24)} h={16} color="#FB8B1E" />}</td>
                   </tr>
                 </React.Fragment>
