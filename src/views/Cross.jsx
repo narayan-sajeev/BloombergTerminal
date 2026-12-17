@@ -49,7 +49,7 @@ export function MONView({ kind, onPick, tick, onTab }) {
     const gs = def.groups.map(([g, rows]) => {
       const out = rows.filter(([s]) => S.bars[s]).map(([s, name, extra, inv, k]) => ({ ...(k === 'rate' ? rateRow(s) : monRow(s, inv)), name, extra, inv, g, mcap: S.qx[s] && S.qx[s].marketCap }));
       if (!multi && out.some((x) => x.mcap)) out.sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
-      if (multi && !rank) out.sort(byP);
+      if (multi && !rank && !mixed) out.sort(byP); // the overview keeps its fixed order (yields by maturity)
       return { g, rows: out, missing: rows.filter(([s]) => !S.bars[s] || isSimSym(s)).map((x) => x[0]) };
     });
     if (!rank) return gs;
@@ -62,8 +62,7 @@ export function MONView({ kind, onPick, tick, onTab }) {
   return (
     <div>
       <Head title={def.title} right={<><span className="mut">BAR:</span><Seg opts={PERIODS} val={p} set={setP} />{!mixed && <Seg opts={[[false, multi ? 'GROUPED' : 'BY SIZE'], [true, 'RANKED']]} val={rank} set={setRank} title={multi ? 'GROUPED: by region, best to worst within each · RANKED: one list, best to worst' : 'BY SIZE: largest first · RANKED: best to worst over the selected period'} />}</>} />
-      {mixed && <CurveStrip onTab={onTab} />}
-      {mixed && <EventStrip onTab={onTab} />}
+      {mixed && <OverviewCards onTab={onTab} />}
       <div className="tsc"><table className="t">
         <thead><tr>{rank && <th className="l">#</th>}<th className="l">NAME</th><th className="l">{colLabel}</th>{rank && multi && <th className="l">GROUP</th>}{kind === 'CRYPTO' && <th>MKT CAP</th>}<th>LAST</th>
           {PERIODS.map((k) => <th key={k} className={'click' + (k === p ? ' amb' : '')} onClick={() => setP(k)}>{k}{['3Y', '5Y'].includes(k) ? ' ANN' : ''}</th>)}
@@ -94,39 +93,83 @@ export function MONView({ kind, onPick, tick, onTab }) {
   );
 }
 
-/** Macro overview: the Treasury curve in one line (from the Treasury's own data), linking to RATES. */
-function CurveStrip({ onTab }) {
+// ---------------------------------------------------------------- MACRO OVERVIEW cards
+// Two boxed summaries above the overview table, styled differently from the table's own rows so the
+// screen reads top-down: the Treasury curve (key yields, the two spreads people quote, and the
+// curve's shape today vs a month ago), then the next scheduled releases. Each heading opens its tab.
+
+const TENOR = ['3M', '6M', '2Y', '5Y', '10Y', '30Y'], TX = [0.25, 0.5, 2, 5, 10, 30];
+
+/** The curve's shape: today (amber) vs a month ago (grey, dashed), on a square-root maturity axis. */
+function CurveShape({ now, ago }) {
+  const W = 150, H = 46, xs = TX.map((t) => 6 + ((Math.sqrt(t) - Math.sqrt(0.25)) / (Math.sqrt(30) - Math.sqrt(0.25))) * (W - 12));
+  const all = [...now, ...(ago || [])], lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+  const pts = (r) => r.map((v, i) => `${xs[i].toFixed(1)},${(H - 6 - ((v - lo) / span) * (H - 12)).toFixed(1)}`).join(' ');
+  return (
+    <svg className="mo-shape" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-label="Yield curve today vs a month ago">
+      {ago && <polyline points={pts(ago)} fill="none" stroke="#666" strokeWidth="1" strokeDasharray="3 3" />}
+      <polyline points={pts(now)} fill="none" stroke="#FB8B1E" strokeWidth="1.6" />
+      {now.map((v, i) => <circle key={i} cx={xs[i]} cy={H - 6 - ((v - lo) / span) * (H - 12)} r="1.8" fill="#FB8B1E" />)}
+    </svg>
+  );
+}
+
+function CurveCard({ onTab }) {
   if (isLive() && !curveIsReal()) return null; // the Treasury's curve is still loading
-  const c = curveAt(0), y = curveAt(1);
+  const c = curveAt(0), y = curveAt(1), m = curveAt(21);
   if (!c) return null;
-  const lab = ['3M', '6M', '2Y', '5Y', '10Y', '30Y'], bp = (a, b) => Math.round((a - b) * 100);
+  const bp = (a, b) => Math.round((a - b) * 100), sg = (v) => (v > 0 ? '+' : '') + v;
   const s210 = bp(c[4], c[2]), s310 = bp(c[4], c[0]);
   return (
-    <div className="sub click" onClick={() => onTab && onTab('RATES')} title="Open MACRO > RATES for the full curve">
-      <span className="amb b">TREASURY CURVE</span>
-      {[0, 2, 4, 5].map((i) => <span key={i}><span className="mut">{lab[i]}</span> <span className="w">{c[i].toFixed(2)}%</span> {y && <span className={'nm ' + cls(c[i] - y[i])} title="Change since the previous day">{(bp(c[i], y[i]) > 0 ? '+' : '') + bp(c[i], y[i])}bp</span>}</span>)}
-      <span><span className="mut">2s10s</span> <span className={s210 < 0 ? 'neg' : 'w'}>{s210 > 0 ? '+' : ''}{s210}bp</span></span>
-      <span><span className="mut">3M–10Y</span> <span className={s310 < 0 ? 'neg' : 'w'}>{s310 > 0 ? '+' : ''}{s310}bp{s310 < 0 ? ' INVERTED' : ''}</span></span>
-      <span className="sp" />{!curveIsReal() && <span className="mut">MODELED</span>}<span className="nm">RATES ▸</span>
+    <div className="mo-card">
+      <div className="mo-h click" onClick={() => onTab && onTab('RATES')} title="Open MACRO › RATES for the full curve">TREASURY CURVE <span>▸</span>{!curveIsReal() && <em> MODELED</em>}</div>
+      <div className="mo-curve">
+        <div className="mo-tenors">
+          {[0, 2, 4, 5].map((i) => (
+            <div key={i} className="mo-ten">
+              <label>{TENOR[i]}</label><b>{c[i].toFixed(2)}%</b>
+              {y && <small className={cls(c[i] - y[i])} title="Change since the previous day">{sg(bp(c[i], y[i]))}bp</small>}
+            </div>
+          ))}
+        </div>
+        <CurveShape now={c} ago={m} />
+        <div className="mo-spreads">
+          <div><label>2s10s</label><b className={s210 < 0 ? 'neg' : 'w'}>{sg(s210)}bp</b></div>
+          <div><label>3M–10Y</label><b className={s310 < 0 ? 'neg' : 'w'}>{sg(s310)}bp</b></div>
+          <div className={'mo-tag ' + (s310 < 0 || s210 < 0 ? 'neg' : 'pos')}>{s310 < 0 || s210 < 0 ? 'INVERTED' : 'NORMAL'}</div>
+        </div>
+      </div>
+      <div className="mo-foot">curve <span className="amb">today</span> vs <span className="dim">a month ago</span> · changes since the previous day</div>
     </div>
   );
 }
 
-/** Macro overview: the next scheduled Fed decisions, CPI prints and jobs reports, linking to ECONOMY. */
-function EventStrip({ onTab }) {
-  const ev = upcoming(5, 45);
+const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const EV_NAME = { FOMC: 'Fed rate decision', CPI: 'CPI inflation', JOBS: 'Jobs report' };
+
+function EventsCard({ onTab }) {
+  const ev = upcoming(3, 60);
   if (!ev.length) return null; // no schedule (simulated mode, or the agencies' pages couldn't be read)
-  const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
   return (
-    <div className="sub evs" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve and BLS calendars. Click to see the indicators on ECONOMY.">
-      <span className="amb b">UPCOMING</span>
-      {ev.map((e) => (
-        <span key={e.kind + e.date} className="click ev" onClick={() => onTab && onTab('ECONOMY')}>
-          <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{e.kind === 'FOMC' ? 'FED' : e.kind}</b>{e.ref && e.kind !== 'FOMC' ? <span className="mut"> ({e.ref})</span> : null}
-          {' '}<span className="dim">{WD[new Date(e.date + 'T12:00:00Z').getUTCDay()]} {dateLabel(e.date).slice(0, 6)} {time12(e.time)}</span>
-          {' '}<span className={e.days <= 2 ? 'amb' : 'mut'}>{whenLabel(e.days)}</span>
-        </span>
-      ))}
+    <div className="mo-card" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve and BLS calendars">
+      <div className="mo-h click" onClick={() => onTab && onTab('ECONOMY')} title="Open MACRO › ECONOMY">NEXT RELEASES <span>▸</span></div>
+      <div className="mo-evs">
+        {ev.map((e) => (
+          <div key={e.kind + e.date} className="mo-ev click" onClick={() => onTab && onTab('ECONOMY')}>
+            <span className="mo-what">
+              <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{EV_NAME[e.kind] || e.name}</b>{e.ref && e.kind !== 'FOMC' ? <span className="mut"> · {e.ref} data</span> : e.ref ? <span className="mut"> · with projections</span> : null}
+              <small><span className="amb">{WD[new Date(e.date + 'T12:00:00Z').getUTCDay()]} {dateLabel(e.date).slice(0, 6)}</span> · {time12(e.time)} ET</small>
+            </span>
+            <span className={'mo-when ' + (e.days <= 2 ? 'soon' : '')}>{whenLabel(e.days)}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
+}
+
+function OverviewCards({ onTab }) {
+  const a = CurveCard({ onTab }), b = EventsCard({ onTab });
+  if (!a && !b) return null;
+  return <div className={'mo-cards' + (a && b ? '' : ' one')}>{a}{b}</div>;
 }
