@@ -227,3 +227,39 @@ table.t{border-collapse:collapse;width:100%}
 .scr-f input.inp{width:38px;text-align:right}
 select.inp{height:20px;color:var(--yl)}
 .scr-prog{display:inline-flex;align-items:center;gap:6px}.scr-prog i{display:inline-block;width:80px;height:4px;background:#222}.scr-prog b{display:block;height:100%;background:#7a5200;transition:width .6s ease}
+
+/* phones: one pane at a time, switched from a tab bar at the bottom; the wide screens scroll sideways */
+.mtabs{display:none}
+@media (max-width:700px){
+  body{overflow:hidden}
+  .app{height:100vh;height:100dvh;min-height:0;grid-template-rows:auto minmax(0,1fr) 24px auto}
+  .top{flex-wrap:nowrap;gap:6px;height:auto;padding:max(5px,env(safe-area-inset-top,0px)) 6px 5px}
+  .navbtns,.badge,.scrbar,.clocks{display:none}
+  .cmdwrap{flex:1 1 auto;min-width:0;height:36px}
+  .cmd{font-size:16px} /* 16px stops iOS zooming in when the field is tapped */
+  .hints{top:35px;max-height:60vh}
+  .hint{padding:9px 6px}
+  .grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding:0;gap:0}
+  .p-watch,.p-work,.p-news{grid-column:1;grid-row:1}
+  .pane{display:none;border:0}
+  .pane.act{display:flex}
+  .ph{height:28px}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:none;white-space:nowrap;padding:8px 12px}
+  .btn{height:28px;line-height:26px;padding:0 10px}
+  .t td{padding:6px}
+  .t tr.grp td{padding-top:10px}
+  .sech{padding:6px 8px}
+  .bottom .msg{display:none}
+  .anrg,.cmpg{grid-template-columns:minmax(0,1fr)}
+  .anrg>*{grid-column:1/-1;grid-row:auto}
+  .anr-chart{min-height:240px}
+  .modal{width:100vw;height:100dvh;max-height:100dvh;border:0}
+  .bt{flex-direction:column;flex:none}
+  .btl{max-width:none;overflow:visible;border-right:0;border-bottom:1px solid #222}
+  .btr{flex:none;height:320px}
+  .mtabs{display:flex;border-top:1px solid #333;background:#0a0a0a;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .mtab{flex:1 1 0;min-width:0;height:48px;padding:0 2px;background:none;border:0;border-top:2px solid transparent;color:#aaa;font:inherit;font-size:11px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+  .mtab.on{color:var(--yl);border-top-color:var(--yl);font-weight:700}
+}

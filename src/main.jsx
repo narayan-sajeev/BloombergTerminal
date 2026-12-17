@@ -162,6 +162,13 @@ function App() {
   const navKey = keyOf(nav);
   const hist2 = useRef({ back: [], fwd: [], prev: null, prevKey: null, restoring: false });
   const [canNav, setCanNav] = useState({ back: false, fwd: false });
+  // phone-width screens get a shorter command-line placeholder (the layout itself is CSS)
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width:700px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width:700px)'), on = () => setNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const syncNav = () => { const h = hist2.current; setCanNav({ back: h.back.length > 0, fwd: h.fwd.length > 0 }); };
   useEffect(() => {
     const h = hist2.current;
@@ -429,7 +436,7 @@ function App() {
           <span className="prompt">{busy ? <span className="blink">■</span> : null}&gt;</span>
           <input ref={inputRef} className="cmd" value={cmd} spellCheck={false} autoComplete="off" aria-label="Command"
             onChange={(e) => { setCmd(e.target.value); setHIdx(-1); setShowH(true); }} onKeyDown={onKey} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-            placeholder="Type a ticker (NVDA, VOO, EURUSD, GOLD…) · COMP VOO QQQ · HELP" />
+            placeholder={narrow ? 'Ticker or command (HELP)' : 'Type a ticker (NVDA, VOO, EURUSD, GOLD…) · COMP VOO QQQ · HELP'} />
           {showHints ? (
             <div className="hints">
               {search.length > 0 && <div className="hh">SECURITIES</div>}
@@ -463,6 +470,17 @@ function App() {
           {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'ETFS', 'ETF'], ['F4', 'PORTFOLIO', 'PORT'], ['F5', 'REFRESH']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}
         </span>
       </footer>
+      {/* Phones show one pane at a time; this bar switches between them (hidden on wider screens). */}
+      <nav className="mtabs" aria-label="Screens">
+        {[
+          ['WATCH', () => setPane(1), pane === 1],
+          [active, () => goScreen('SEC'), pane === 2 && (screen === 'SEC' || screen === 'COMP')],
+          ['MKTS', () => goScreen('MKTS'), pane === 2 && screen === 'MKTS'],
+          ['ETFS', () => goScreen('ETF'), pane === 2 && screen === 'ETF'],
+          ['PORT', () => goScreen('PORT'), pane === 2 && screen === 'PORT'],
+          ['NEWS', () => setPane(3), pane === 3],
+        ].map(([l, go, on], i) => <button key={i} className={'mtab' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined} onClick={go}>{l}</button>)}
+      </nav>
       {modal && <Modal modal={modal} close={() => setModal(null)} run={run} />}
     </div>
   );

@@ -96,6 +96,10 @@ or crypto (`BTC-USD`). Everything else is five buttons at the top right, each a 
 The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
 Click any row in any table to open that security.
 
+On a phone (screens up to 700px wide) the terminal shows one pane at a time: a bar at the bottom switches
+between the watchlist, the current security, Markets, ETFs, Portfolio and news, and tapping a row opens
+that security. The command line stays at the top for typing tickers; wide tables scroll sideways.
+
 ### What each tab shows
 
 - **Overview:** stocks get price and returns, TTM valuation, profile, analyst consensus and target,
