@@ -118,6 +118,8 @@ def resolve_sec_ua(interactive=True):
     return None
 SYM_RE = re.compile(r"^[\^A-Za-z0-9.\-=_]{1,15}$")
 POOL = ThreadPoolExecutor(max_workers=6)
+# separate pool for the S&P 500 batch quotes, so they never wait behind (or block) work on POOL
+QPOOL = ThreadPoolExecutor(max_workers=10)
 
 
 def log(*a):
@@ -412,9 +414,11 @@ def one_quote(sym):
     def load():
         res = yahoo_chart(sym, "5d", "1d")
         mo, bars = meta_out(res.get("meta") or {}), to_bars(res)
-        today = next((b for b in reversed(bars) if b["t"] == mo["date"]), None)
+        i = next((k for k in range(len(bars) - 1, -1, -1) if bars[k]["t"] == mo["date"]), None)
+        today = bars[i] if i is not None else None
+        prev = bars[i - 1]["c"] if i else (bars[-1]["c"] if bars and bars[-1]["t"] < (mo["date"] or "") else None)
         return {"price": mo["price"], "date": mo["date"], "time": mo["time"], "high": mo["high"],
-                "low": mo["low"], "volume": mo["volume"], "open": today["o"] if today else None}
+                "low": mo["low"], "volume": mo["volume"], "open": today["o"] if today else None, "prev": prev}
     return CACHE.get(("q", sym), QUOTE_TTL, load, disk=False)
 
 
@@ -428,7 +432,8 @@ def _batch_quote(q):
     t, off = q.get("regularMarketTime"), (q.get("gmtOffSetMilliseconds") or 0) / 1000
     date = dt.datetime.fromtimestamp(t + off, dt.timezone.utc).strftime("%Y-%m-%d") if isinstance(t, (int, float)) else None
     return {"price": _f(q.get("regularMarketPrice")), "date": date, "time": t, "high": _f(q.get("regularMarketDayHigh")),
-            "low": _f(q.get("regularMarketDayLow")), "volume": _f(q.get("regularMarketVolume")), "open": _f(q.get("regularMarketOpen"))}
+            "low": _f(q.get("regularMarketDayLow")), "volume": _f(q.get("regularMarketVolume")), "open": _f(q.get("regularMarketOpen")),
+            "prev": _f(q.get("regularMarketPreviousClose"))}
 
 
 def quotes(syms):
@@ -2061,7 +2066,9 @@ def screener_snapshot():
 
 
 def screen_quotes(syms, ttl=900):
-    out = {}
+    """Batch quotes for many symbols, 50 to a request, the requests run in parallel (about ten for
+    the S&P 500), so a cold movers list takes one round trip rather than ten."""
+    out, futs = {}, []
     for i in range(0, len(syms), 50):
         chunk = syms[i:i + 50]
 
@@ -2075,8 +2082,10 @@ def screen_quotes(syms, ttl=900):
                         o["y1"] /= 100  # Yahoo gives this one in percent
                     res[q["symbol"]] = o
             return res
+        futs.append((chunk, QPOOL.submit(CACHE.get, ("scrq", ",".join(chunk)), ttl, load, True, True)))
+    for chunk, f in futs:
         try:
-            out.update(CACHE.get(("scrq", ",".join(chunk)), ttl, load, quiet=True))
+            out.update(f.result())
         except (Upstream, NotFound) as e:
             log(f"screener quotes {chunk[0]}..: {e}")
     return out

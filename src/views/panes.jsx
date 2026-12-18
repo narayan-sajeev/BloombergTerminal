@@ -28,8 +28,18 @@ function moverLists(rows) {
 }
 
 function QuoteRow({ s, active, onPick, tick }) {
-  // still loading (startup only waits for the opening security): show the name, prices to follow
-  if (isLive() && !S.bars[s]) return <tr className="click" onClick={() => onPick(s)}><td className="l"><span className="w">{s}</span> <span className="nm">{String(getMeta(s).name || '').slice(0, 14)}</span></td><td className="mut">…</td><td /><td /></tr>;
+  // history not loaded yet: show the startup quote (price and change vs the previous close), or … until it arrives
+  if (isLive() && !S.bars[s]) {
+    const w = S.wq[s], m0 = getMeta(s), rate0 = m0.type === 'RATE', ch = w && w.prev ? w.price - w.prev : null;
+    return (
+      <tr className={'click' + (s === active ? ' sel' : '')} onClick={() => onPick(s)} title={m0.name}>
+        <td className="l"><span className={s === active ? 'amb b' : 'w'}>{s}</span> <span className="nm">{String(m0.name || '').slice(0, 14)}</span></td>
+        <td className={w ? 'w' : 'mut'}>{w ? fx(w.price, dps(s)) : '…'}</td>
+        <td className={cls(ch)}>{ch == null ? '' : rate0 ? fbp(ch, 1) + 'bp' : fsg(ch, dps(s))}</td>
+        <td className={cls(ch)}>{ch == null || rate0 ? '' : fpct((w.price / w.prev - 1) * 100)}</td>
+      </tr>
+    );
+  }
   const q = quote(s), dp = dps(s), m = getMeta(s), d = S.dir[s], rate = m.type === 'RATE';
   return (
     <tr className={'click' + (s === active ? ' sel' : '')} onClick={() => onPick(s)} title={m.name}>

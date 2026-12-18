@@ -236,6 +236,19 @@ export function simIntradaySeries(sym, tf) {
 
 // ---------------------------------------------------------------- live updates
 /**
+ * Latest price and previous close for the watchlist, in one batched request, so its rows can show
+ * prices at startup before their 10-year histories arrive (the histories follow in the background).
+ */
+S.wq = {};
+export async function preloadQuotes(list) {
+  if (!isLive() || !list.length) return;
+  try {
+    const j = await api('/api/quotes?syms=' + encodeURIComponent(list.join(',')), 15000);
+    for (const [s, q] of Object.entries(j.quotes || {})) if (q && Number.isFinite(q.price)) S.wq[s] = q;
+  } catch { /* the rows just wait for their histories */ }
+}
+
+/**
  * Refresh the latest bar of `list` (default: every loaded symbol) from live quotes. The server
  * batches them, 50 symbols to one upstream request, so one call covers what's on screen.
  */

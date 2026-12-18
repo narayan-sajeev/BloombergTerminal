@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  S, isLive, api, cachedApi, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, simTick, loadUniverse, loadCurve,
+  S, isLive, api, cachedApi, preloadQuotes, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, simTick, loadUniverse, loadCurve,
   topHoldings, peersOf,
 } from './lib/data.js';
 import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, MACRO_TABS, SEC_CODE, MKT_CODE, MACRO_CODE, NAV_HINTS, secTabsFor, isSym } from './lib/commands.js';
@@ -248,7 +248,9 @@ function App() {
   const movers = useSP500(30000);
   // background loading: the current security's tabs first, then every other screen's data, so
   // switching screens later doesn't mean waiting (see lib/prefetch.js)
-  useEffect(() => { const id = setTimeout(() => prefetchSecurity(active), 600); return () => clearTimeout(id); }, [active]);
+  // (the first time, after a pause, so the watchlist's histories get the connection first)
+  const firstPrefetch = useRef(true);
+  useEffect(() => { const id = setTimeout(() => prefetchSecurity(active), firstPrefetch.current ? 2500 : 600); firstPrefetch.current = false; return () => clearTimeout(id); }, [active]);
   // staged loading after the page is up: the watchlist first (it's on screen), then the Treasury
   // curve and the S&P 500 top ten, then everything behind the other screens (lib/prefetch.js)
   useEffect(() => {
@@ -626,7 +628,12 @@ function Help({ go }) {
   const want = [...new Set([first, BENCH])];
   if (isLive()) {
     say(`LOADING ${first}…`);
+    // the watchlist's prices and the S&P 500 movers start loading now, alongside the opening security,
+    // so they're usually ready the moment the page appears
+    const wq = preloadQuotes([...new Set([...savedWatch(), ...WATCH.flatMap((g) => g.syms)])]);
+    cachedApi('/api/movers', 30e3, 120000).catch(() => {});
     let bad = await ensureAll(want);
+    await Promise.race([wq, new Promise((r) => setTimeout(r, 1500))]);
     // the security you last viewed no longer loads (delisted, renamed): open on the default instead
     const dflt = topHoldings()[0]?.sym || BENCH;
     if (bad.includes(first) && first !== dflt && !bad.includes(BENCH)) {

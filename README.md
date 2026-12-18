@@ -34,8 +34,9 @@ Some decisions that shaped it:
 - **Never show an empty view.** Chart ranges longer than a security's history, comparison periods a
   young fund can't fill, a dividend section for a non-payer, event markers too dense to read: none
   of them are offered at all.
-- **Fast without paid data.** The page appears once the opening security loads; the watchlist and
-  then every other screen's data load in the background in order of what people open next. Live
+- **Fast without paid data.** The opening security, the watchlist's prices (one batched quote) and
+  the S&P 500 movers load together, so the page appears complete; histories and every other screen's
+  data then load in the background in order of what people open next. Live
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
 - **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
