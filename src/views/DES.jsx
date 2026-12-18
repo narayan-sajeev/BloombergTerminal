@@ -1,6 +1,6 @@
 // DES: security description, valuation, trading statistics and calendar-year returns.
 import React, { useEffect, useState } from 'react';
-import { getMeta, getBars, quote, priceStats, dps, getFin, ensureFin, valuation, betaVs, dividendTTM, uniEntry, isLive, isSimSym, S } from '../lib/data.js';
+import { getMeta, getBars, quote, priceStats, dps, getFin, ensureFin, valuation, betaVs, dividendTTM, uniEntry, isLive, S } from '../lib/data.js';
 import { calendarReturns } from '../lib/analytics.js';
 import { fx, fsg, fpct, frac, fbig, fmult, cls, dateLabel } from '../lib/format.js';
 import { BENCH } from '../lib/universe.js';
@@ -64,7 +64,7 @@ export function DESView({ sym, tick, onCmd }) {
 
   return (
     <div>
-      {(isSimSym(sym) || (pr && pr.about && pr.about.industry)) && <div className="sub">{pr && pr.about && pr.about.industry && <span className="dim">{pr.about.sector} · {pr.about.industry}</span>}{isSimSym(sym) && <span className="neg">NO LIVE DATA · SIMULATED</span>}</div>}
+      {(pr && pr.about && pr.about.industry) && <div className="sub">{pr && pr.about && pr.about.industry && <span className="dim">{pr.about.sector} · {pr.about.industry}</span>}</div>}
       <div className="desg">
         <KV title="PRICE & RETURNS" rows={price} />
         {mid}
@@ -93,9 +93,7 @@ export function DESView({ sym, tick, onCmd }) {
           return <tr key={c.year}><td className="l">{c.year}{c.ytd ? ' YTD' : c.partial ? ' (part)' : ''}</td><td className={cls(c.ret)}>{fpct(c.ret, 1)}</td><td className="l"><Bar v={c.ret} max={calMax} w={120} /></td><td className={cls(bm)}>{fpct(bm, 1)}</td><td className={cls(dd)}>{dd == null ? '—' : fsg(dd, 1) + 'pp'}</td></tr>;
         })}</tbody>
       </table></div>
-      <Note>{live
-        ? `Prices: Yahoo Finance (may be delayed). Returns use dividend-adjusted closes where available. Fundamentals: SEC EDGAR 10-K/10-Q XBRL${f && f.asOf ? `, latest filing ${f.asOf}` : ''}. Sector and index weight: ${S.universe.source}${S.universe.asOf ? ` as of ${S.universe.asOf}` : ''}.`
-        : 'Simulated prices and fundamentals. Descriptions are reference text.'}</Note>
+      <Note>{`Prices: Yahoo Finance (may be delayed). Returns use dividend-adjusted closes where available. Fundamentals: SEC EDGAR 10-K/10-Q XBRL${f && f.asOf ? `, latest filing ${f.asOf}` : ''}. Sector and index weight: ${S.universe.source}${S.universe.asOf ? ` as of ${S.universe.asOf}` : ''}.`}</Note>
     </div>
   );
 }

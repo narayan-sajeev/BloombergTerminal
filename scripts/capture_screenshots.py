@@ -37,7 +37,7 @@ SCREENS = [  # (file name, link, extra wait in seconds, caption for the GIF orde
 
 
 def settle(page, extra):
-    page.wait_for_selector(".grid", timeout=120000)
+    page.wait_for_selector(".grid, .offline", timeout=120000)
     page.wait_for_timeout(1500)
     # wait until nothing in the workspace says it's loading
     end = time.time() + 60
@@ -55,8 +55,8 @@ def main():
         page = ctx.new_page()
         page.goto(BASE)
         settle(page, 3)
-        if page.locator("text=SIMULATED PRICES").count():
-            print("Warning: the page is showing simulated prices; start terminal_server.py first for real data.")
+        if page.locator("text=NO LIVE DATA").count():
+            sys.exit("The terminal has no live data (is terminal_server.py running?). Start it and try again.")
         for name, link, extra in SCREENS:
             page.goto(BASE + link)
             settle(page, extra)

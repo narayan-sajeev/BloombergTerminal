@@ -86,6 +86,13 @@ export function SECTView({ onPick, tick }) {
 
 // ---------------------------------------------------------------- YCRV
 export function YCRVView({ tick }) {
+  if (!curveIsReal()) {
+    return <Empty msg={S.curveErr ? `Treasury curve unavailable (${S.curveErr}). It's retried hourly.` : 'Loading the Treasury curve from home.treasury.gov…'} />;
+  }
+  return <YCRVBody tick={tick} />;
+}
+
+function YCRVBody({ tick }) {
   const cur = curveAt(0), d1 = curveAt(1), w1 = curveAt(5), m1 = curveAt(21), y1 = curveAt(252);
   const draw = useCallback((ctx, W, H, hv) => drawCurve(ctx, W, H, hv, TENORS, [
     { v: y1, c: C.gray, lbl: '1Y AGO', dash: [2, 3] }, { v: m1, c: C.white, lbl: '1M AGO', dash: [4, 3] }, { v: cur, c: C.amber, lbl: 'CURRENT', w: 2, dots: true },
@@ -93,12 +100,11 @@ export function YCRVView({ tick }) {
   const bp = (x) => Math.round(x * 100), sp = (c) => [bp(c[4] - c[2]), bp(c[4] - c[0]), bp(c[5] - c[3]), bp(2 * c[3] - c[2] - c[4]), bp(c[5] - c[2])];
   const S0 = sp(cur), S1 = sp(d1), SM = sp(m1), SY = sp(y1), names = ['2s10s', '3M–10Y', '5s30s', '2s5s10s fly', '2s30s'];
   const bpc = (v) => <span className={cls(v)}>{v > 0 ? '+' : ''}{v}</span>;
-  const real = curveIsReal();
   EXP.view = () => ({ name: 'YCRV', header: ['tenor', 'yield', 'chg_1d_bp', 'chg_1w_bp', 'chg_1m_bp', 'chg_1y_bp'], rows: TENORS.map((t, k) => [t[0], cur[k], bp(cur[k] - d1[k]), bp(cur[k] - w1[k]), bp(cur[k] - m1[k]), bp(cur[k] - y1[k])]) });
   return (
     <div className="fill">
       <Head title="U.S. TREASURY CURVE" right={cur[0] > cur[4] ? <span className="neg">3M–10Y INVERTED</span> : <span className="pos">3M–10Y POSITIVE</span>}>
-        <span className="mut">{real ? `par yields, end of day, as of ${S.curve.dates[S.curve.dates.length - 1]} · home.treasury.gov${S.curve.stale ? ' · STALE COPY' : ''}` : isLive() ? `Treasury feed unavailable (${S.curveErr || 'error'}) · MODELED` : 'simulated curve'}</span>
+        <span className="mut">{`par yields, end of day, as of ${S.curve.dates[S.curve.dates.length - 1]} · home.treasury.gov${S.curve.stale ? ' · STALE COPY' : ''}`}</span>
       </Head>
       <div className="row2" style={{ flex: 1, minHeight: 0 }}>
         <div className="scroll">

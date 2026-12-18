@@ -1,6 +1,6 @@
 // Markets > INDICES, CURRENCIES, COMMODITIES and CRYPTO tabs: one monitor layout for each asset class.
 import React, { useState, useMemo, useCallback } from 'react';
-import { S, getBars, getMeta, quote, dps, isLive, isSimSym, curveAt, curveIsReal } from '../lib/data.js';
+import { S, getBars, getMeta, quote, dps, isLive, curveAt, curveIsReal } from '../lib/data.js';
 import { trailingReturns, logReturns, std } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, fbp, cls, MON, dateLabel } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
@@ -50,7 +50,7 @@ export function MONView({ kind, onPick, tick, onTab }) {
       const out = rows.filter(([s]) => S.bars[s]).map(([s, name, extra, inv, k]) => ({ ...(k === 'rate' ? rateRow(s) : monRow(s, inv)), name, extra, inv, g, mcap: S.qx[s] && S.qx[s].marketCap }));
       if (!multi && out.some((x) => x.mcap)) out.sort((a, b) => (b.mcap || 0) - (a.mcap || 0));
       if (multi && !rank && !mixed) out.sort(byP); // the overview keeps its fixed order (yields by maturity)
-      return { g, rows: out, missing: rows.filter(([s]) => !S.bars[s] || isSimSym(s)).map((x) => x[0]) };
+      return { g, rows: out, missing: rows.filter(([s]) => !S.bars[s]).map((x) => x[0]) };
     });
     if (!rank) return gs;
     return [{ g: null, rows: gs.flatMap((x) => x.rows).sort(byP), missing: gs.flatMap((x) => x.missing) }];
@@ -73,7 +73,7 @@ export function MONView({ kind, onPick, tick, onTab }) {
             {rows.map((x, i) => (
               <tr key={x.sym} className="click" onClick={() => onPick(x.sym)} title={x.sym}>
                 {rank && <td className="l mut">{i + 1}</td>}
-                <td className="l w">{x.name}{isSimSym(x.sym) && <span className="neg nm"> SIM</span>}</td>
+                <td className="l w">{x.name}</td>
                 <td className="l dim">{kind === 'WCRS' && x.extra !== 'USD' ? (x.inv ? `USD/${x.extra}` : `${x.extra}/USD`) : x.extra}</td>
                 {rank && multi && <td className="l mut nm">{x.g}</td>}
                 {kind === 'CRYPTO' && <td>{x.mcap ? '$' + fbig(x.mcap, 1) : '—'}</td>}
@@ -115,14 +115,14 @@ function CurveShape({ now, ago }) {
 }
 
 function CurveCard({ onTab }) {
-  if (isLive() && !curveIsReal()) return null; // the Treasury's curve is still loading
+  if (!curveIsReal()) return null; // the Treasury's curve is still loading (or unavailable)
   const c = curveAt(0), y = curveAt(1), m = curveAt(21);
   if (!c) return null;
   const bp = (a, b) => Math.round((a - b) * 100), sg = (v) => (v > 0 ? '+' : '') + v;
   const s210 = bp(c[4], c[2]), s310 = bp(c[4], c[0]);
   return (
     <div className="mo-card">
-      <div className="mo-h click" onClick={() => onTab && onTab('RATES')} title="Open MACRO › RATES for the full curve">TREASURY CURVE <span>▸</span>{!curveIsReal() && <em> MODELED</em>}</div>
+      <div className="mo-h click" onClick={() => onTab && onTab('RATES')} title="Open MACRO › RATES for the full curve">TREASURY CURVE <span>▸</span></div>
       <div className="mo-curve">
         <div className="mo-tenors">
           {[0, 2, 4, 5].map((i) => (
@@ -151,7 +151,7 @@ const evRef = (e) => (!e.ref ? '' : e.kind === 'FOMC' ? ' · with projections' :
 
 function EventsCard({ onTab }) {
   const ev = upcoming(3, 60);
-  if (!ev.length) return null; // no schedule (simulated mode, or the agencies' pages couldn't be read)
+  if (!ev.length) return null; // no schedule (the agencies' pages couldn't be read)
   return (
     <div className="mo-card" title="Scheduled U.S. releases, Eastern time, read live from the Federal Reserve, BLS and BEA calendars">
       <div className="mo-h click" onClick={() => onTab && onTab('ECONOMY')} title="Open MACRO › ECONOMY">NEXT RELEASES <span>▸</span></div>

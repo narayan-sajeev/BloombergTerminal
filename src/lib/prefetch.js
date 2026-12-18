@@ -85,6 +85,7 @@ export function prefetchSecurity(sym) {
     tasks.push(
       [`fin:${sym}`, () => ensureFin(sym)],
       [`filings:${sym}`, () => cachedApi(`/api/filings?sym=${enc}`, 3600e3, 40000)],
+      [`peers:${sym}`, () => cachedApi(`/api/peers?sym=${enc}`, 86400e3, 30000)], // Compare's suggestions
     );
   }
   add(tasks, true);

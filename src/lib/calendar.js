@@ -1,6 +1,6 @@
 // Upcoming scheduled macro releases: Fed rate decisions, CPI, the jobs report, PCE inflation and GDP.
 // The dates are read live from the Federal Reserve, BLS and BEA schedule pages by the server (/api/calendar), so they never
-// need updating by hand; without them (simulated mode, or the pages can't be read) the calendar
+// need updating by hand; without them (the pages can't be read) the calendar
 // simply doesn't appear.
 import { S, isLive, cachedApi } from './data.js';
 import { EVENT_SERIES } from './universe.js';

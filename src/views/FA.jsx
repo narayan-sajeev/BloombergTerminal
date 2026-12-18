@@ -41,7 +41,7 @@ export function FAView({ sym }) {
   const head = (
     <Head title={sym} right={<Seg opts={TABS} val={tab} set={setTab} />}>
       <span className="dim ell" style={{ maxWidth: 260 }}>{m.name}</span>
-      <span className="mut">USD · fiscal years{f.ttm && f.ttm.asOf ? ` · TTM to ${dateLabel(f.ttm.asOf)}` : ''} · {f.simulated ? 'SIMULATED' : 'SEC EDGAR XBRL' + (f.asOf ? `, filed ${f.asOf}` : '')}</span>
+      <span className="mut">USD · fiscal years{f.ttm && f.ttm.asOf ? ` · TTM to ${dateLabel(f.ttm.asOf)}` : ''} · {'SEC EDGAR XBRL' + (f.asOf ? `, filed ${f.asOf}` : '')}</span>
     </Head>
   );
   if (tab === 'GROWTH') return <div className="fill">{head}<Growth f={f} sym={sym} /></div>;
@@ -63,7 +63,7 @@ export function FAView({ sym }) {
           );
         })}</tbody>
       </table></div>
-      <Note>{f.simulated ? 'Simulated statements, generated from the ticker profile; not reported figures.' : 'As reported in 10-K and 10-Q XBRL data. Small superscripts are year-over-year changes. TTM = last fiscal year + current year-to-date − prior year-to-date. Blank cells: the company does not report that line.'}</Note>
+      <Note>{'As reported in 10-K and 10-Q XBRL data. Small superscripts are year-over-year changes. TTM = last fiscal year + current year-to-date − prior year-to-date. Blank cells: the company does not report that line.'}</Note>
     </div>
   );
 }

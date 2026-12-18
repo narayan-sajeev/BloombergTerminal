@@ -429,6 +429,30 @@ class UniverseSources(unittest.TestCase):
         self.assertEqual(out[0], ("T0", "Co 0 & Sons", "Industrials"))
         self.assertEqual(out[-1][0], "BRK.B")
 
+    def test_peers_same_sub_industry_then_sector(self):
+        orig = (ts.universe, ts.sub_industries, ts.CACHE)
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        hold = [{"sym": "NVDA", "weight": 7, "sector": "Information Technology"}, {"sym": "AAPL", "weight": 6, "sector": "Information Technology"},
+                {"sym": "AVGO", "weight": 2, "sector": "Information Technology"}, {"sym": "AMD", "weight": 0.5, "sector": "Information Technology"},
+                {"sym": "XOM", "weight": 1, "sector": "Energy"}, {"sym": "CVX", "weight": 0.7, "sector": "Energy"}]
+        ts.universe = lambda: {"holdings": hold}
+        ts.sub_industries = lambda: {"NVDA": "Semiconductors", "AVGO": "Semiconductors", "AMD": "Semiconductors", "AAPL": "Technology Hardware",
+                                     "XOM": "Integrated Oil & Gas", "CVX": "Integrated Oil & Gas"}
+        try:
+            n = ts.peers("NVDA")
+            self.assertEqual([p["sym"] for p in n["peers"]], ["AVGO", "AMD"])  # its industry, not just the biggest tech names
+            self.assertEqual(n["sectorEtf"], "XLK")
+            x = ts.peers("XOM")
+            self.assertEqual([p["sym"] for p in x["peers"]], ["CVX"])  # one in the sub-industry; no other energy names to widen to
+            self.assertEqual(x["sectorEtf"], "XLE")
+        finally:
+            ts.universe, ts.sub_industries, ts.CACHE = orig
+
+    def test_wiki_sub_industry_column(self):
+        row = lambda t: f'<tr><td>{t}</td><td>Co</td><td>Information Technology</td><td>Semiconductors</td></tr>'
+        page = '<table id="constituents"><tr><th>x</th></tr>' + "".join(row(f"T{i}") for i in range(410)) + "</table>"
+        self.assertEqual(ts.parse_wiki_constituents(page, with_sub=True)[0], ("T0", "Co", "Information Technology", "Semiconductors"))
+
     def test_fallback_order(self):
         calls = []
         def boom(name):

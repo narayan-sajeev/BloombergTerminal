@@ -1,13 +1,13 @@
 // Fund views: ETF (screener of the largest ETFs by category), COMP (side-by-side comparison of
 // any securities, built for ETFs), and the fund version of DES (profile, holdings, performance).
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { S, isLive, getMeta, quote, dps, riskFree, getBars, ensureFin, peersOf } from '../lib/data.js';
+import { S, isLive, getMeta, quote, dps, riskFree, getBars, ensureFin, peersOf, cachedApi } from '../lib/data.js';
 import { RVView } from './Market.jsx';
 import { ensureQX, ensureLong, ensureMax, ensureProfiles, ensureProfile, fundFacts, themesBySize, totalReturnSeries, weeklySeries, getProfile } from '../lib/funds.js';
 import { trailingReturns, monthlyReturns, riskStats, yearlyReturns, rebase, rollingReturns, drawdowns, holdingsOverlap, yearsBetween, idxAtOrBefore, pearson } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, cls, dateLabel } from '../lib/format.js';
 import { drawLines, drawBars, drawScatter, C } from '../lib/charts.js';
-import { THEME_GROUPS, ETF_INFO, ETF_ALL, BENCH, SECTOR_PROFILE, SECTOR_ETFS } from '../lib/universe.js';
+import { THEME_GROUPS, ETF_INFO, ETF_ALL, BENCH, SECTOR_ETFS } from '../lib/universe.js';
 import { Canvas, Head, Seg, Note, Empty, Loading, Bar, heat, KV, useAsync } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -257,17 +257,24 @@ const TR_KEYS = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', '10Y', '15Y', '20Y',
 const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) return; if (bi < 0 || (dir > 0 ? v > vals[bi] : v < vals[bi])) bi = i; }); return vals.filter((v) => v != null).length > 1 ? bi : -1; };
 
 /**
- * What else to compare against, one click each: the S&P 500, the Nasdaq-100, a stock's sector fund,
- * its two largest same-sector peers, or for a fund the next-largest funds in its theme.
+ * What else to compare against, one click each: the S&P 500, the Nasdaq-100, a stock's sector fund
+ * and its peers (from the server: same GICS sub-industry for S&P 500 members, Yahoo's similar stocks
+ * otherwise; without the server, the largest same-sector S&P 500 companies), or for a fund the
+ * other funds tracking the same theme.
  */
-function compSuggestions(syms) {
+function compSuggestions(syms, pr) {
   const out = [], add = (sym, why) => { if (sym && !syms.includes(sym) && !out.some((x) => x[0] === sym)) out.push([sym, why]); };
   add(BENCH, 'S&P 500'); add('QQQ', 'Nasdaq-100');
   const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
   if (eq) {
     const u = S.universe && S.universe.holdings.find((h) => h.sym === eq), etf = u && SECTOR_ETFS.find((x) => x[1] === u.sector);
-    if (etf) add(etf[0], u.sector);
-    (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer'));
+    if (pr && pr.peers) {
+      if (pr.sectorEtf) add(pr.sectorEtf, pr.sector || 'sector');
+      pr.peers.forEach((p) => add(p.sym, p.why === 'similar' ? 'similar stock' : `peer · ${p.why}`));
+    } else {
+      if (etf) add(etf[0], u.sector);
+      (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer'));
+    }
   }
   const fund = ETF_INFO[syms[0]] ? syms[0] : null; // only when comparing a fund (not when SPY is just the benchmark)
   if (fund) for (const g of THEME_GROUPS) for (const [, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar fund'));
@@ -290,7 +297,9 @@ export const COMP_MAX = 6;
 function CompPicker({ syms, onChange, onPick }) {
   const [txt, setTxt] = useState('');
   const room = COMP_MAX - syms.length;
-  const sugg = room > 0 ? compSuggestions(syms).slice(0, Math.min(4, room)) : [];
+  const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
+  const pr = useAsync(() => (eq && isLive() ? cachedApi('/api/peers?sym=' + encodeURIComponent(eq), 86400e3, 30000) : null), [eq]);
+  const sugg = room > 0 ? compSuggestions(syms, pr.data).slice(0, Math.min(4, room)) : [];
   const nameLen = syms.length <= 2 ? 24 : syms.length <= 4 ? 12 : 0;
   const addSym = (x) => { const t = String(x || '').trim().toUpperCase(); setTxt(''); if (t && !syms.includes(t) && syms.length < COMP_MAX) onChange([...syms, t]); };
   return (
@@ -632,7 +641,7 @@ export function FundDES({ sym, tick, onPick, onCmd }) {
         </div>
       </div>
       {shown.length > 0 && <><div className="kvh" style={{ margin: '4px 6px' }}>CALENDAR-YEAR TOTAL RETURNS vs {fund && Object.keys(catAnn).length ? 'CATEGORY AND ' : ''}{BENCH} {shown.some((y) => y.ytd) ? '(* = year to date)' : ''}</div><Canvas draw={drawAnn} minH={170} /></>}
-      <Note>{isLive() ? 'Profile, holdings, category averages and risk statistics: Yahoo Finance (Morningstar data). Returns are computed from dividend-adjusted weekly closes since inception.' : 'Fund profile and holdings need the data server; returns here are from simulated prices.'} COMPARE ▸ puts this fund next to the largest funds in its category.</Note>
+      <Note>Profile, holdings, category averages and risk statistics: Yahoo Finance (Morningstar data). Returns are computed from dividend-adjusted weekly closes since inception. COMPARE ▸ puts this fund next to the largest funds in its category.</Note>
     </div>
   );
 }

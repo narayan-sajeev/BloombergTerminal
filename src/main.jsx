@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  S, isLive, api, cachedApi, preloadQuotes, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, simTick, loadUniverse, loadCurve,
+  S, isLive, api, cachedApi, preloadQuotes, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, loadUniverse, loadCurve,
   topHoldings, peersOf,
 } from './lib/data.js';
 import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, MACRO_TABS, SEC_CODE, MKT_CODE, MACRO_CODE, NAV_HINTS, secTabsFor, isSym } from './lib/commands.js';
@@ -273,7 +273,7 @@ function App() {
   // Live quotes for what's on screen: the watchlist, the open security and the current screen's
   // instruments, every 5 s (10 s on the hosted version, which many visitors share). Nothing is
   // polled while the browser tab is hidden; the screen catches up the moment it's shown again.
-  // Anything not on screen refreshes as soon as it's opened. Simulated mode ticks every 1.5 s.
+  // Anything not on screen refreshes as soon as it's opened.
   const onScreen = () => {
     const c = ref.current, out = new Set([BENCH, c.active, ...c.myList, ...WATCH.flatMap((g) => g.syms)]);
     if (c.screen === 'MKTS' || c.screen === 'MACRO') {
@@ -305,15 +305,14 @@ function App() {
       const cid = setInterval(() => Promise.all([loadCurve(), loadCalendar()]).then(() => setTick((t) => t + 1)), 3600e3);
       return () => { clearInterval(id); clearInterval(cid); document.removeEventListener('visibilitychange', vis); pollRef.current = null; };
     }
-    const id = setInterval(() => { simTick(); setTick((t) => t + 1); }, 1500);
-    return () => clearInterval(id);
+    return undefined;
   }, [live]);
   // switching screen, tab, security or comparison refreshes its quotes right away instead of at the next tick
   useEffect(() => { if (pollRef.current) setTimeout(() => pollRef.current && pollRef.current(), 50); }, [screen, active, mktTab, macroTab, comp]);
 
   // ---- loading helpers
   const need = async (list) => {
-    const pend = list.filter((x) => isLive() && !(S.bars[x] && !S.miss.has(x)));
+    const pend = list.filter((x) => !(S.bars[x] && S.bars[x].length));
     if (!pend.length) return true;
     setBusy(true); note('LOADING ' + pend.join(' ') + ' …');
     const bad = await ensureAll(pend);
@@ -323,7 +322,6 @@ function App() {
     return true;
   };
   const needSome = async (list) => {
-    if (!isLive()) { list.forEach(getBars); return list; }
     setBusy(true);
     const bad = await ensureAll(list);
     setBusy(false);
@@ -512,7 +510,7 @@ function App() {
         <Clocks />
       </header>
       <main className="grid">
-        <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className={live ? 'lb' : 'mut'}>{live ? (isLive() ? '● LIVE' : '● SIM') : '❚❚ PAUSED'}</span>}>
+        <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className={live ? 'lb' : 'mut'}>{live ? '● LIVE' : '❚❚ PAUSED'}</span>}>
           <Watchlist active={active} onPick={pick} onCmd={run} tick={tick} mine={myList} movers={movers.data ? movers.data.rows : null} moversErr={movers.err} />
         </Pane>
         <Pane n={2} title={SCREENS.find((x) => x[0] === screen)[1]} cls="p-work" act={pane === 2} onFocus={() => setPane(2)} right={<><button className="btn lnk" title="Copy a link to this screen (the address bar always has it too)" onClick={() => {
@@ -526,8 +524,8 @@ function App() {
         </Pane>
       </main>
       <footer className="bottom">
-        {isLive() ? <span className="lb"><span className="dot" />LIVE DATA</span> : <span className="amb"><span className="dot sim" />SIMULATED PRICES</span>}
-        {isLive() ? <span className="mut">{S.lastPoll ? 'QUOTES ' + S.lastPoll.toLocaleTimeString('en-GB', { hour12: false }) : 'CONNECTING'}</span> : <span className="mut">{S.bootErr ? 'live data failed: ' + S.bootErr : 'run python3 terminal_server.py for live data'}</span>}
+        <span className="lb"><span className="dot" />LIVE DATA</span>
+        <span className="mut">{S.lastPoll ? 'QUOTES ' + S.lastPoll.toLocaleTimeString('en-GB', { hour12: false }) : 'CONNECTING'}</span>
         <button className="btn" onClick={() => setLive((l) => !l)}>{live ? '❚❚ PAUSE' : '▶ RESUME'}</button>
         {status && <span className={'msg ' + (status.err ? 'neg' : 'dim')}>{status.err ? '⚠ ' : '› '}{status.msg}</span>}
         <span className="shorts">
@@ -580,7 +578,7 @@ function Modal({ modal, close, run }) {
               <NewsExcerpt it={modal.it} />
               {modal.it.link && <p><a className="btn" style={{ textDecoration: 'none', display: 'inline-block' }} href={modal.it.link} target="_blank" rel="noopener noreferrer">OPEN FULL ARTICLE ↗</a></p>}
               {modal.it.sym !== 'MACRO' && <p><button className="btn" onClick={() => go(modal.it.sym)}>OPEN {modal.it.sym}</button></p>}
-              <div className="disc">{modal.it.link ? "Headline from Yahoo Finance's RSS feed; the preview is the story's opening paragraphs, and the full story is on the publisher's site." : 'Generated from simulated prices. Not real news.'}</div>
+              <div className="disc">Headline from Yahoo Finance's RSS feed; the preview is the story's opening paragraphs, and the full story is on the publisher's site.</div>
             </>
           )}
         </div>
@@ -606,49 +604,68 @@ function Help({ go }) {
       <h3>DEFAULTS</h3>
       <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. The terminal reopens where you left off, on the same screen, tab and security (on a first visit, the largest company in the S&P 500). Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
-      <p>{isLive()
-        ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings, insider trades and earnings dates from SEC EDGAR; release dates from the Federal Reserve, BLS and BEA calendars; news previews from the publishers\' pages. Quotes on screen refresh every 5 seconds. No keys or accounts.'
-        : 'SIMULATED: the data server is not running, so prices are generated locally and screens that need real data (analysts, fund holdings, filings, economy) say so. Run python3 terminal_server.py and open http://127.0.0.1:8765 for live data.'}</p>
+      <p>{'Prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings, insider trades and earnings dates from SEC EDGAR; release dates from the Federal Reserve, BLS and BEA calendars; news previews from the publishers\' pages. Quotes on screen refresh every 5 seconds. No keys or accounts.'}</p>
     </>
   );
 }
 
 // ---------------------------------------------------------------- boot
+/**
+ * Shown instead of the terminal when there's no live data: no data server, or the server can't reach
+ * Yahoo Finance. Everything in the terminal comes from live sources, so without them there is nothing
+ * honest to show; this says why and how to fix it, and RETRY tries again.
+ */
+function Offline({ reason }) {
+  const local = !(S.server && S.server.hosted) && location.protocol !== 'https:';
+  return (
+    <div className="offline">
+      <div className="badge">TERMINAL</div>
+      <h1>NO LIVE DATA</h1>
+      <p className="w">{reason}</p>
+      {local
+        ? <p className="dim">Start the data server with <b className="amb">python3 terminal_server.py</b> and open <b className="amb">http://127.0.0.1:8765</b>. Opening market-terminal.html directly from disk can't reach any data.</p>
+        : <p className="dim">The server may be starting up (free hosting sleeps when idle and takes about a minute to wake), or a data source is briefly down.</p>}
+      <p className="dim">The terminal only shows real market data, so it won't display anything until the data is reachable.</p>
+      <button className="btn on" onClick={() => location.reload()}>RETRY</button>
+    </div>
+  );
+}
+
 (async function boot() {
   const el = document.getElementById('boot'), say = (t) => { if (el) el.textContent = t; };
-  say('CONNECTING TO LOCAL DATA SERVER…');
-  try { S.server = await api('/api/health', 2000); S.mode = 'LIVE'; } catch { S.mode = 'SIM'; }
-  say(isLive() ? 'LOADING S&P 500 CONSTITUENTS…' : 'STARTING SIMULATED ENGINE…');
+  const offline = (reason) => createRoot(document.getElementById('root')).render(<Offline reason={reason} />);
+  say('CONNECTING TO THE DATA SERVER…');
+  try { S.server = await api('/api/health', 4000); S.mode = 'LIVE'; } catch (e) {
+    offline(`Can't reach the data server (${e.message}).`);
+    return;
+  }
+  say('LOADING S&P 500 CONSTITUENTS…');
   await loadUniverse();
-  if (isLive()) useCachedETFAssets(); // fresh asset data is fetched in the background once the page is up
+  useCachedETFAssets(); // fresh asset data is fetched in the background once the page is up
   OLD_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch { /* storage disabled */ } });
   // Startup waits only for what the first screen shows: the opening security and the S&P 500
   // benchmark. The watchlist, Treasury curve and everything else load right after the page is up
   // (see the staged loading effect in App), so the terminal appears in a couple of seconds.
   let first = lastViewed() || topHoldings()[0]?.sym || BENCH;
   const want = [...new Set([first, BENCH])];
-  if (isLive()) {
-    say(`LOADING ${first}…`);
-    // the watchlist's prices and the S&P 500 movers start loading now, alongside the opening security,
-    // so they're usually ready the moment the page appears
-    const wq = preloadQuotes([...new Set([...savedWatch(), ...WATCH.flatMap((g) => g.syms)])]);
-    cachedApi('/api/movers', 30e3, 120000).catch(() => {});
-    let bad = await ensureAll(want);
-    await Promise.race([wq, new Promise((r) => setTimeout(r, 1500))]);
-    // the security you last viewed no longer loads (delisted, renamed): open on the default instead
-    const dflt = topHoldings()[0]?.sym || BENCH;
-    if (bad.includes(first) && first !== dflt && !bad.includes(BENCH)) {
-      first = dflt;
-      bad = (await ensureAll([first])).length ? [first] : [];
-    }
-    if (bad.length === want.length) {
-      S.bootErr = `Yahoo Finance unreachable (${bad.length}/${want.length} symbols failed)`;
-      S.mode = 'SIM';
-      for (const k of Object.keys(S.bars)) delete S.bars[k];
-      for (const k of Object.keys(S.meta)) delete S.meta[k];
-      S.miss.clear();
-    } else if (bad.length) S.bootWarn = `NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`;
-  } else [...new Set([...want, ...savedWatch(), ...WATCH.flatMap((g) => g.syms), ...topHoldings().map((h) => h.sym)])].forEach(getBars);
+  say(`LOADING ${first}…`);
+  // the watchlist's prices and the S&P 500 movers start loading now, alongside the opening security,
+  // so they're usually ready the moment the page appears
+  const wq = preloadQuotes([...new Set([...savedWatch(), ...WATCH.flatMap((g) => g.syms)])]);
+  cachedApi('/api/movers', 30e3, 120000).catch(() => {});
+  let bad = await ensureAll(want);
+  await Promise.race([wq, new Promise((r) => setTimeout(r, 1500))]);
+  // the security you last viewed no longer loads (delisted, renamed): open on the default instead
+  const dflt = topHoldings()[0]?.sym || BENCH;
+  if (bad.includes(first) && first !== dflt && !bad.includes(BENCH)) {
+    first = dflt;
+    bad = (await ensureAll([first])).length ? [first] : [];
+  }
+  if (bad.length === want.length) {
+    offline(`The data server is running but can't get prices from Yahoo Finance (${bad.join(', ')} failed).`);
+    return;
+  }
+  if (bad.length) S.bootWarn = `NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`;
   OPEN_SYM = first;
   createRoot(document.getElementById('root')).render(<App />);
 })();

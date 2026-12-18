@@ -106,6 +106,10 @@ e = check("earnings dates, heavy filer (GS)", "/api/earnings?sym=GS",
           lambda j: (need(len(j["events"]) >= 8, f"only {len(j['events'])} releases"),
                      f"{len(j['events'])} releases, {j['events'][0]['date']} → {j['events'][-1]['date']} ({years(j['events'][0]['date'], j['events'][-1]['date']):.1f} years)"
                      + ("" if years(j['events'][0]['date'], j['events'][-1]['date']) >= 9 else " · under 9 years: older SEC pages not all read"))[1])
+check("Compare peers, S&P 500 member (NVDA)", "/api/peers?sym=NVDA",
+      lambda j: (need(len(j["peers"]) >= 2, "fewer than 2 peers"), f"{', '.join(p['sym'] for p in j['peers'])} ({j['basis']}; sector fund {j.get('sectorEtf')})")[1])
+check("Compare peers, not in the S&P 500 (ARM)", "/api/peers?sym=ARM",
+      lambda j: (need(len(j["peers"]) >= 1, "no peers"), f"{', '.join(p['sym'] for p in j['peers'])} ({j['basis']}; sector fund {j.get('sectorEtf')})")[1])
 check("S&P 500 movers", "/api/movers", lambda j: (need(len(j["rows"]) >= 400, "fewer than 400 quotes"), f"{len(j['rows'])} quotes, {sum(1 for r in j['rows'] if r.get('earnTs'))} with earnings dates")[1])
 check("screener", "/api/screen", lambda j: f"{len(j['rows'])} rows, fundamentals {j.get('done')}/{j.get('total')}", timeout=180)
 check("crypto & ETF facts (batch)", "/api/qx?syms=BTC-USD,VOO", lambda j: (need(len(j.get("quotes") or {}) == 2, f"got {sorted(j.get('quotes') or {})}"), "both symbols")[1])

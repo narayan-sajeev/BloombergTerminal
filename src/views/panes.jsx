@@ -1,9 +1,8 @@
 // Pane 1 (world markets), pane 3 (news) and the news pop-up.
 import React, { useMemo, useState, useEffect } from 'react';
 import { WATCH, WATCH_NOTE, WATCH_MOVERS } from '../lib/universe.js';
-import { S, quote, dps, getMeta, isSimSym, isLive, api, topHoldings, getBars } from '../lib/data.js';
+import { S, quote, dps, getMeta, isLive, api } from '../lib/data.js';
 import { fx, fsg, fpct, cls, fbp, timeLabel } from '../lib/format.js';
-import { simNews } from '../lib/sim.js';
 import { Empty, Loading } from '../ui.jsx';
 import { prefetchArticles } from '../lib/prefetch.js';
 
@@ -13,12 +12,11 @@ export function watchGroups(mine = []) {
 }
 
 /**
- * Today's biggest S&P 500 gainers and losers for the watchlist: from the server's live S&P 500 quotes
- * (`rows`, see Markets > MOVERS), or, without the server, from the simulated top holdings.
+ * Today's biggest S&P 500 gainers and losers for the watchlist, from the server's live S&P 500
+ * quotes (`rows`, see Markets > MOVERS); null until they arrive.
  */
 function moverLists(rows) {
-  let list = rows;
-  if (!list) list = isLive() ? null : topHoldings().map((h) => { const q = quote(h.sym); return { sym: h.sym, name: getMeta(h.sym).name, px: q.last, chg: q.pct }; });
+  const list = rows;
   if (!list) return null;
   const ok = list.filter((r) => r.px > 0 && Number.isFinite(r.chg));
   return {
@@ -34,7 +32,7 @@ function QuoteRow({ s, active, onPick, tick }) {
     return (
       <tr className={'click' + (s === active ? ' sel' : '')} onClick={() => onPick(s)} title={m0.name}>
         <td className="l"><span className={s === active ? 'amb b' : 'w'}>{s}</span> <span className="nm">{String(m0.name || '').slice(0, 14)}</span></td>
-        <td className={w ? 'w' : 'mut'}>{w ? fx(w.price, dps(s)) : '…'}</td>
+        <td className={w ? 'w' : 'mut'} title={!w && S.failed.has(s) ? 'Yahoo Finance returned no data for this symbol' : undefined}>{w ? fx(w.price, dps(s)) : S.failed.has(s) ? 'no data' : '…'}</td>
         <td className={cls(ch)}>{ch == null ? '' : rate0 ? fbp(ch, 1) + 'bp' : fsg(ch, dps(s))}</td>
         <td className={cls(ch)}>{ch == null || rate0 ? '' : fpct((w.price / w.prev - 1) * 100)}</td>
       </tr>
@@ -43,7 +41,7 @@ function QuoteRow({ s, active, onPick, tick }) {
   const q = quote(s), dp = dps(s), m = getMeta(s), d = S.dir[s], rate = m.type === 'RATE';
   return (
     <tr className={'click' + (s === active ? ' sel' : '')} onClick={() => onPick(s)} title={m.name}>
-      <td className="l"><span className={s === active ? 'amb b' : 'w'}>{s}</span> <span className="nm">{String(m.name || '').slice(0, 14)}</span>{isSimSym(s) && <span className="neg nm"> SIM</span>}</td>
+      <td className="l"><span className={s === active ? 'amb b' : 'w'}>{s}</span> <span className="nm">{String(m.name || '').slice(0, 14)}</span></td>
       <td><span key={tick} className={'w ' + (d > 0 ? 'flu' : d < 0 ? 'fld' : '')}>{fx(q.last, dp)}</span></td>
       <td className={cls(q.chg)}>{rate ? fbp(q.chg, 1) + 'bp' : fsg(q.chg, dp)}</td>
       <td className={cls(q.chg)}>{rate ? '' : fpct(q.pct)}</td>
@@ -108,17 +106,12 @@ export function NewsPane({ sym, mode, tick, onOpen }) {
       .catch((e) => on && setRn({ key, items: [], err: e.message }));
     return () => { on = false; };
   }, [key, bucket, live]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sim = useMemo(() => {
-    if (live) return null;
-    const s = mode === 'MACRO' ? '^GSPC' : sym;
-    return simNews(s, getMeta(s).name, getBars(s), getBars('SPY'));
-  }, [sym, mode, live, Math.floor(Date.now() / 600e3)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items = live ? (rn && rn.key === key ? rn.items : null) : sim;
+  const items = rn && rn.key === key ? rn.items : null;
   if (!items) return <Loading what="HEADLINES FROM YAHOO FINANCE RSS" />;
   if (!items.length) return <Empty msg={rn && rn.err ? `Headlines unavailable: ${rn.err}` : `No recent headlines for ${key}.`} />;
   return (
     <div className="tsc"><table className="t nw">
-      <thead><tr><th className="l" style={{ width: 'calc(11ch + 14px)' }}>TIME (NY)</th><th className="l" style={{ width: 'calc(10ch + 14px)' }}>SOURCE</th><th className="l">HEADLINE <span className="mut">· {live ? 'Yahoo Finance RSS' : 'simulated from simulated prices'}</span></th></tr></thead>
+      <thead><tr><th className="l" style={{ width: 'calc(11ch + 14px)' }}>TIME (NY)</th><th className="l" style={{ width: 'calc(10ch + 14px)' }}>SOURCE</th><th className="l">HEADLINE <span className="mut">· Yahoo Finance RSS</span></th></tr></thead>
       <tbody>{items.map((it) => <tr key={it.id} className="click" onClick={() => onOpen(it)}><td className="l dimc">{timeLabel(it.ts)}</td><td className="l src">{it.src}</td><td className="h">{it.head}</td></tr>)}</tbody>
     </table></div>
   );

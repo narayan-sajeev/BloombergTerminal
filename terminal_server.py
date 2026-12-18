@@ -754,6 +754,64 @@ def calendar():
     return CACHE.get(("calendar4",), 12 * 3600, load)  # calendar4: BEA's split "N ews" label
 
 
+# --------------------------------------------------------------------------- peers (Compare suggestions)
+# S&P 500 members: the same GICS sub-industry (Wikipedia's S&P 500 table lists it), largest by index
+# weight, widening to the sector when the sub-industry is small. Anything else (IPOs, mid and small
+# caps, foreign listings): Yahoo's own list of similar stocks. Each answer says which basis it used.
+SECTOR_SPDR = {"information technology": "XLK", "technology": "XLK", "financials": "XLF", "financial services": "XLF",
+               "health care": "XLV", "healthcare": "XLV", "consumer discretionary": "XLY", "consumer cyclical": "XLY",
+               "communication services": "XLC", "industrials": "XLI", "consumer staples": "XLP", "consumer defensive": "XLP",
+               "energy": "XLE", "utilities": "XLU", "real estate": "XLRE", "materials": "XLB", "basic materials": "XLB"}
+
+
+def sub_industries():
+    """{ticker: GICS sub-industry} for the S&P 500, from Wikipedia (kept a day)."""
+    def load():
+        rows = parse_wiki_constituents(http_get(WIKI_URL, timeout=30).decode("utf-8", "replace"), with_sub=True)
+        return {TICKER_FIX.get(t, t.replace(".", "-")): sub for t, _, _, sub in rows if sub}
+    return CACHE.get(("subind",), 24 * 3600, load)
+
+
+def peers(sym):
+    def load():
+        hold = universe().get("holdings") or []
+        me = next((h for h in hold if h["sym"] == sym), None)
+        if me:
+            try:
+                subs = sub_industries()
+            except (Upstream, NotFound):
+                subs = {}
+            mine = subs.get(sym)
+            same = [h["sym"] for h in sorted(hold, key=lambda h: -(h.get("weight") or 0)) if h["sym"] != sym and mine and subs.get(h["sym"]) == mine]
+            out = [{"sym": x, "why": mine} for x in same[:3]]
+            if len(out) < 2:  # a small sub-industry: widen to the sector
+                for h in sorted(hold, key=lambda h: -(h.get("weight") or 0)):
+                    if len(out) >= 3:
+                        break
+                    if h["sym"] != sym and h.get("sector") == me.get("sector") and h["sym"] not in same:
+                        out.append({"sym": h["sym"], "why": me.get("sector") or "sector"})
+            return {"sym": sym, "peers": out, "basis": "S&P 500, same sub-industry" if mine else "S&P 500, same sector",
+                    "sectorEtf": SECTOR_SPDR.get((me.get("sector") or "").lower()), "sector": me.get("sector")}
+        # not in the S&P 500: Yahoo's similar stocks, kept to companies (no funds)
+        j = get_json(f"https://query2.finance.yahoo.com/v6/finance/recommendationsbysymbol/{urllib.parse.quote(sym)}")
+        rec = [r.get("symbol") for r in ((j.get("finance") or {}).get("result") or [{}])[0].get("recommendedSymbols") or [] if r.get("symbol")]
+        kinds = {}
+        if rec:
+            try:
+                url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(rec[:10]), safe=",")
+                kinds = {q.get("symbol"): q.get("quoteType") for q in (yahoo_auth_json(url).get("quoteResponse") or {}).get("result") or []}
+            except (Upstream, NotFound):
+                pass
+        out = [{"sym": x, "why": "similar"} for x in rec if kinds.get(x, "EQUITY") == "EQUITY" and x != sym][:3]
+        sector = None
+        try:
+            sector = ((profile(sym, "EQUITY") or {}).get("about") or {}).get("sector")
+        except (Upstream, NotFound, ValueError):
+            pass
+        return {"sym": sym, "peers": out, "basis": "Yahoo similar stocks", "sectorEtf": SECTOR_SPDR.get((sector or "").lower()), "sector": sector}
+    return CACHE.get(("peers", sym), 24 * 3600, load)
+
+
 # --------------------------------------------------------------------------- article excerpts
 # The news pop-up shows the opening paragraphs of a story under its headline. Only links that came
 # from the news feed above can be fetched (so the server can't be used to fetch arbitrary pages),
@@ -971,7 +1029,7 @@ def parse_spy_xlsx(data):
 WIKI_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 
 
-def parse_wiki_constituents(text):
+def parse_wiki_constituents(text, with_sub=False):
     m = re.search(r'<table[^>]*id="constituents".*?</table>', text, re.S)
     if not m:
         raise Upstream("Wikipedia S&P 500 table not found")
@@ -979,7 +1037,7 @@ def parse_wiki_constituents(text):
     for tr in re.findall(r"<tr.*?</tr>", m.group(0), re.S)[1:]:
         cells = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
         if len(cells) >= 3 and cells[0]:
-            out.append((cells[0].upper(), cells[1], cells[2]))
+            out.append((cells[0].upper(), cells[1], cells[2]) + ((cells[3] if len(cells) > 3 else "",) if with_sub else ()))
     if len(out) < 400:
         raise Upstream(f"Wikipedia S&P 500 table looks incomplete ({len(out)} rows)")
     return out
@@ -2610,6 +2668,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/earnings": lambda: earnings(sym()),
                 "/api/screen": screen,
                 "/api/movers": movers,
+                "/api/peers": lambda: peers(sym()),
                 "/api/article": lambda: article(need((qs.get("url") or "").strip()[:2000], "missing url")),
             }
             if path not in routes:

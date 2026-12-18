@@ -44,7 +44,7 @@ Some decisions that shaped it:
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
 - **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
-  Federal Reserve, BLS and BEA calendars (read live, so nothing needs updating by hand). Simulated data is always labeled, and a smoke test
+  Federal Reserve, BLS and BEA calendars (read live, so nothing needs updating by hand). Nothing is ever simulated or estimated, and a smoke test
   (`scripts/smoke_test.py`) checks every live source end to end.
 
 ## Quick start
@@ -71,9 +71,10 @@ in each request. The server sets this up automatically: it uses `SEC_USER_AGENT`
 saved setting, otherwise your git `user.name` and `user.email`, and if none exist it asks once in the
 terminal and saves the answer to `~/.market-terminal/config.json`. It's only sent to sec.gov.
 
-If you open `market-terminal.html` directly, without the server, it runs in **simulated mode**:
-prices come from a seeded local engine so charts, comparisons and the ETF screen still work offline,
-and the tabs that need real data say so.
+Everything the terminal shows is live data; nothing is ever generated, estimated or filled in. If
+the data server isn't running (for example, `market-terminal.html` opened straight from disk) or it
+can't reach Yahoo Finance, the terminal shows a **NO LIVE DATA** screen explaining why, with a
+RETRY button, instead of anything that could be mistaken for real numbers.
 
 ## Live version vs running it locally
 
@@ -134,7 +135,7 @@ or crypto (`BTC-USD`). Everything else is four equal buttons in the top bar (Com
 | **Markets** (stocks) | `MKTS` or F2 | Indices · Sectors · Movers (S&P 500 gainers, losers, most active, unusual volume) · Earnings (S&P 500 reports over the next two weeks) · Screener (filter and sort the S&P 500) |
 | **Macro** | `MACRO` or F3 | Overview (yields, the dollar, oil, gold, bitcoin, VIX and the curve in one table, plus the next Fed decisions, CPI, jobs, PCE and GDP releases; clicking one opens that indicator's full-size chart) · Rates (Treasury curve) · Currencies · Commodities · Crypto · Economy (with each indicator's next release date; click an indicator to chart it under the list; ⤢ EXPAND opens a full-size chart with 1Y–MAX ranges, key numbers and PREV / NEXT; Esc or ◀ ALL INDICATORS goes back; on a phone, tapping an indicator opens the full-size chart) |
 | **ETFs** | `ETF` or F4 | All · U.S. stocks · Sectors · International · Bonds · Commodities · Crypto: one row per investment theme (S&P 500, total market, emerging markets…), as a table, risk/return chart, year-by-year ranking or growth chart |
-| **Compare** | `COMP VOO QQQ SCHD`, COMPARE ▸ on a security (a stock opens against the S&P 500), or ticked rows on ETFS; `RV <T>` (valuation vs sector peers), `CORR` (major asset classes). In Compare, × removes any ticker (SPY or the one you started from, down to one), the + ADD box adds one, up to six, and one-click suggestions offer the S&P 500, Nasdaq-100, the stock's sector fund, its peers or similar funds; with four or more, the side-by-side sections stack so nothing gets squeezed | Summary (with correlation) · Growth · Annual · Rolling · Drawdown · Holdings · Valuation; tabs and periods the common history can't fill are hidden |
+| **Compare** | `COMP VOO QQQ SCHD`, COMPARE ▸ on a security (a stock opens against the S&P 500), or ticked rows on ETFS; `RV <T>` (valuation vs sector peers), `CORR` (major asset classes). In Compare, × removes any ticker (SPY or the one you started from, down to one), the + ADD box adds one, up to six, and one-click suggestions offer the S&P 500, Nasdaq-100, the stock's sector fund and its peers (S&P 500 members: the largest companies in the same GICS sub-industry, e.g. NVDA → AVGO, AMD; other stocks: Yahoo's similar stocks) or, for a fund, similar funds; with four or more, the side-by-side sections stack so nothing gets squeezed | Summary (with correlation) · Growth · Annual · Rolling · Drawdown · Holdings · Valuation; tabs and periods the common history can't fill are hidden |
 
 The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
 
@@ -281,7 +282,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 |---|---|
 | `src/main.jsx` | App shell: the screens, command router, keyboard, persistence |
 | `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, `Screener.jsx`, …) |
-| `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), background loading (`prefetch.js`), release calendar (`calendar.js`), command parser and plain words (`commands.js`), defaults (`universe.js`), simulator |
+| `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), background loading (`prefetch.js`), release calendar (`calendar.js`), command parser and plain words (`commands.js`), defaults (`universe.js`) |
 | `tests/` | `analytics.test.mjs` and `test_server.py` |
 | `scripts/screener_snapshot.py`, `.github/workflows/screener-data.yml` | The daily screener snapshot for the live version |
 | `scripts/smoke_test.py`, `scripts/capture_screenshots.py` | Live end-to-end check of every data source; README screenshots |
@@ -293,11 +294,12 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
   session token. If Yahoo changes it, those views say so and the rest keeps working.
 - The Commodities tab uses continuous front-month futures, so long-period returns include roll jumps;
   the ETF screen's commodity funds show investable returns.
-- Without the data server, prices are simulated and the tabs that need real data (analysts, fund
-  holdings, filings, ownership, economy) say so instead of showing made-up numbers.
+- Without the data server (or without Yahoo Finance) there's nothing to show: the terminal displays
+  a NO LIVE DATA screen rather than any stand-in numbers.
 - SEC data covers U.S. filers. ETFs, indices, FX and most foreign listings have no statements.
 - The Treasury curve and FRED series are end of day or lower frequency.
-- Anything that fails to load is labelled **SIM** wherever it appears, never silently mixed in.
+- Anything that fails to load says so (`NO DATA FOR …`, "unavailable", a "—" in a table): no value is
+  ever estimated or invented to fill a gap, including the Treasury curve and S&P 500 weights.
 - The live version sleeps when idle, starts each wake-up with an empty cache, and uses screener
   fundamentals up to a day old (see [Live version vs running it locally](#live-version-vs-running-it-locally)).
 
@@ -305,7 +307,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 
 | Symptom | Fix |
 |---|---|
-| Bottom bar says `SIMULATED PRICES` | Locally: open the page through `http://127.0.0.1:8765`, not by double-clicking the file. On the live version: the server may still be waking up, so wait a minute and reload. |
+| `NO LIVE DATA` screen | Locally: start `python3 terminal_server.py` and open the page through `http://127.0.0.1:8765`, not by double-clicking the file. If the server is running, it couldn't reach Yahoo Finance; check your connection and press RETRY. On the live version: the server may still be waking up, so wait a minute and press RETRY. |
 | `NO DATA FOR XYZ` | Check the Yahoo symbol format, for example `BRK-B`, `^GSPC` or `EURUSD=X`. |
 | SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
 | `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |

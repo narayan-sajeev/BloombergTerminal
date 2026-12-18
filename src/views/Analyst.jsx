@@ -23,7 +23,6 @@ function guard(sym, p, what, part) {
   if (!p[part]) return <Empty msg={`Yahoo Finance has no ${what.toLowerCase()} for ${sym}.`} />;
   return null;
 }
-const SIMNOTE = (p) => (p && p.sim ? <span className="amb"> Simulated data (the data server isn't running); firm names are placeholders.</span> : null);
 
 // ---------------------------------------------------------------- ANR
 const ACT = { up: ['UPGRADE', 'pos'], down: ['DOWNGRADE', 'neg'], init: ['INITIATED', 'amb'], main: ['MAINTAINED', 'dim'], reit: ['REITERATED', 'dim'] };
@@ -82,7 +81,7 @@ export function ANRView({ sym, tick }) {
           return <tr key={i}><td className="l">{dateLabel(x.date)}</td><td className="l w">{x.firm}</td><td className={'l ' + ac}>{al}</td><td className="l">{x.from && x.from !== x.to ? <><span className="dim">{x.from}</span> → </> : ''}<b>{x.to}</b></td>
             <td className="dim">{x.ptPrior ? fx(x.ptPrior, dp) : '—'}</td><td className="w">{x.pt ? fx(x.pt, dp) : '—'}</td><td className={cls(ch)}>{fracSg(ch, 1)}</td><td className={cls(up(x.pt))}>{x.pt ? fracSg(up(x.pt), 0) : '—'}</td></tr>; })}</tbody>
       </table></div>
-      <Note>Consensus, targets and rating changes: Yahoo Finance.{SIMNOTE(p)} Targets are typically 12-month views; the chart extends them to the right of today for comparison.</Note>
+      <Note>Consensus, targets and rating changes: Yahoo Finance. Targets are typically 12-month views; the chart extends them to the right of today for comparison.</Note>
     </div>
   );
 }
@@ -141,7 +140,7 @@ export function EEView({ sym, tick }) {
             <tr className="tot"><td className="l">BEAT RATE</td><td /><td /><td>{e.history.filter((h) => h.surprise > 0).length}/{e.history.length}</td></tr>
           </tbody></table></div>
         </div></>}
-      <Note>Consensus estimates, revisions and surprise history: Yahoo Finance.{SIMNOTE(p)} Rising estimates (positive revisions) tend to matter more to prices than the level of the estimate itself.</Note>
+      <Note>Consensus estimates, revisions and surprise history: Yahoo Finance. Rising estimates (positive revisions) tend to matter more to prices than the level of the estimate itself.</Note>
     </div>
   );
 }
@@ -167,7 +166,7 @@ export function HDSView({ sym, tick }) {
       </div>
       {tbl('TOP INSTITUTIONAL HOLDERS (13F)', h.inst)}
       {tbl('TOP MUTUAL FUND HOLDERS', h.funds)}
-      <Note>Ownership from Yahoo Finance, compiled from 13F and fund filings, which lag by up to a quarter. Short interest is reported twice a month.{SIMNOTE(p)} For insider transactions run INS {sym}.</Note>
+      <Note>Ownership from Yahoo Finance, compiled from 13F and fund filings, which lag by up to a quarter. Short interest is reported twice a month. For insider transactions run INS {sym}.</Note>
     </div>
   );
 }

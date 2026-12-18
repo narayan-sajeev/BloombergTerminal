@@ -94,3 +94,12 @@ test('release calendar helpers: future events only, series mapping, labels', () 
   assert.equal(time12('14:00'), '2:00 PM'); assert.equal(time12('08:30'), '8:30 AM');
   assert.equal(whenLabel(0), 'TODAY'); assert.equal(whenLabel(1), 'TOMORROW'); assert.equal(whenLabel(9), 'IN 9 DAYS');
 });
+
+test('risk stats never assume a risk-free rate: unknown rate leaves the rate-based ratios out', async () => {
+  const { riskStats } = await import('../src/lib/analytics.js');
+  const f = Array.from({ length: 24 }, (_, i) => ({ m: `2025-${String(i % 12 + 1).padStart(2, '0')}-${i}`, r: (i % 3 - 1) * 0.02 + 0.005 }));
+  const known = riskStats(f, f, 0.04), unknown = riskStats(f, f, null);
+  assert.ok(Number.isFinite(known.sharpe) && Number.isFinite(known.sortino));
+  assert.equal(unknown.sharpe, null); assert.equal(unknown.sortino, null); assert.equal(unknown.downDev, null); assert.equal(unknown.alpha, null);
+  assert.ok(Number.isFinite(unknown.vol) && Number.isFinite(unknown.ann)); // rate-free stats still computed
+});

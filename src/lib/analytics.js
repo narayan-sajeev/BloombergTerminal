@@ -140,15 +140,18 @@ export function riskStats(f, b, rf = 0) {
   for (const x of f) if (!b || bm.has(x.m)) { fr.push(x.r); if (b) br.push(bm.get(x.m)); }
   const n = fr.length;
   if (n < 6) return null;
-  const rfm = Math.pow(1 + rf, 1 / 12) - 1, ex = fr.map((r) => r - rfm);
+  // rf null = the risk-free rate hasn't loaded: the ratios that need it (Sharpe, Sortino, downside
+  // deviation, alpha) are left out rather than computed against an assumed rate
+  const known = rf != null && Number.isFinite(rf);
+  const rfm = known ? Math.pow(1 + rf, 1 / 12) - 1 : NaN, ex = fr.map((r) => r - rfm);
   const g = geoMean(fr), ann = Math.pow(1 + g, 12) - 1, vol = std(fr) * Math.sqrt(12);
-  const dd = Math.sqrt(fr.reduce((a, r) => a + Math.min(r - rfm, 0) ** 2, 0) / n) * Math.sqrt(12);
+  const dd = known ? Math.sqrt(fr.reduce((a, r) => a + Math.min(r - rfm, 0) ** 2, 0) / n) * Math.sqrt(12) : null;
   let eq = 1, peak = 1, mdd = 0;
   for (const r of fr) { eq *= 1 + r; peak = Math.max(peak, eq); mdd = Math.min(mdd, eq / peak - 1); }
   const roll12 = [];
   for (let i = 11; i < n; i++) roll12.push(fr.slice(i - 11, i + 1).reduce((a, r) => a * (1 + r), 1) - 1);
   const out = {
-    n, ann, vol, downDev: dd, sharpe: vol ? (mean(ex) * 12) / vol : null, sortino: dd ? (mean(ex) * 12) / dd : null,
+    n, ann, vol, downDev: dd, sharpe: known && vol ? (mean(ex) * 12) / vol : null, sortino: known && dd ? (mean(ex) * 12) / dd : null,
     mdd, calmar: mdd ? ann / -mdd : null, best: Math.max(...fr), worst: Math.min(...fr), pctPos: fr.filter((r) => r > 0).length / n,
     best12: roll12.length ? Math.max(...roll12) : null, worst12: roll12.length ? Math.min(...roll12) : null,
   };
@@ -157,7 +160,7 @@ export function riskStats(f, b, rf = 0) {
     const up = fr.filter((_, i) => br[i] > 0), upB = br.filter((r) => r > 0), dn = fr.filter((_, i) => br[i] < 0), dnB = br.filter((r) => r < 0);
     const diff = fr.map((r, i) => r - br[i]), te = std(diff) * Math.sqrt(12), bAnn = Math.pow(1 + geoMean(br), 12) - 1;
     Object.assign(out, {
-      beta: bt, corr, r2: corr * corr, alpha: bt == null ? null : (mean(ex) - bt * mean(bex)) * 12,
+      beta: bt, corr, r2: corr * corr, alpha: bt == null || !known ? null : (mean(ex) - bt * mean(bex)) * 12,
       upCap: upB.length ? geoMean(up) / geoMean(upB) : null, downCap: dnB.length ? geoMean(dn) / geoMean(dnB) : null,
       te, ir: te ? (ann - bAnn) / te : null, excess: ann - bAnn,
     });

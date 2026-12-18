@@ -1,6 +1,6 @@
 // Fund, analyst and cross-asset data: Yahoo profiles (fund holdings, analyst ratings, estimates,
 // ownership), batch fund quotes (AUM, expense ratio), long histories for since-inception
-// statistics. Offline (no data server) only prices are simulated; profile-based views say they need the server.
+// statistics, all from the data server; nothing here is estimated.
 import { S, isLive, api, getMeta, getBars, quote } from './data.js';
 import { ETF_INFO, ETF_ALL, THEMES } from './universe.js';
 
@@ -124,7 +124,7 @@ export async function loadETFAssets() {
 export async function ensureLong(syms) {
   const need = syms.filter((s) => !S.long[s]);
   if (!need.length) return [];
-  if (!isLive()) { need.forEach((s) => (S.long[s] = fromDaily(s))); return []; }
+  if (!isLive()) return need;
   const bad = [];
   for (let i = 0; i < need.length; i += 40) {
     const chunk = need.slice(i, i + 40);
@@ -185,13 +185,6 @@ export function totalReturnSeries(sym) {
   return withLatest(sym, b.map((x) => ({ t: x.t, v: x.ac ?? x.c })));
 }
 export const weeklySeries = (sym) => (S.long[sym] ? withLatest(sym, S.long[sym].pts) : null);
-
-/** Offline: weekly points sampled from the simulated daily series. */
-function fromDaily(sym) {
-  const b = getBars(sym), pts = [];
-  for (let i = 0; i < b.length; i += 5) pts.push({ t: b[i].t, v: b[i].ac ?? b[i].c });
-  return { pts, first: b[0].t, name: getMeta(sym).name, sim: true };
-}
 
 /** Upcoming events for a symbol from its profile. */
 export function nextEvents(sym) {

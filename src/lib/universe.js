@@ -70,19 +70,6 @@ export const ECO = [
 ];
 
 
-/** Used only when the IVV holdings file is unavailable and in simulated mode. Approximate, dated. */
-export const FALLBACK_TOP = {
-  asOf: '2025-11',
-  source: 'Built-in snapshot (approximate, Nov 2025)',
-  holdings: [
-    ['NVDA', 'NVIDIA', 'Information Technology', 8.0], ['AAPL', 'Apple', 'Information Technology', 7.0],
-    ['MSFT', 'Microsoft', 'Information Technology', 6.4], ['GOOGL', 'Alphabet', 'Communication Services', 5.5],
-    ['AMZN', 'Amazon.com', 'Consumer Discretionary', 3.8], ['AVGO', 'Broadcom', 'Information Technology', 2.8],
-    ['META', 'Meta Platforms', 'Communication Services', 2.6], ['TSLA', 'Tesla', 'Consumer Discretionary', 2.1],
-    ['BRK-B', 'Berkshire Hathaway', 'Financials', 1.6], ['JPM', 'JPMorgan Chase', 'Financials', 1.5],
-  ].map(([sym, name, sector, weight]) => ({ sym, name, sector, weight })),
-};
-
 export const ALIAS = {
   SPX: '^GSPC', INDU: '^DJI', DJIA: '^DJI', CCMP: '^IXIC', NDX: '^NDX', RTY: '^RUT', VIX: '^VIX',
   SX5E: '^STOXX50E', UKX: '^FTSE', DAX: '^GDAXI', NKY: '^N225', HSI: '^HSI', TNX: '^TNX', US10Y: '^TNX',
@@ -91,79 +78,62 @@ export const ALIAS = {
   ETHUSD: 'ETH-USD', OIL: 'CL=F', CRUDE: 'CL=F', BITCOIN: 'BTC-USD', ETHEREUM: 'ETH-USD', USDCAD: 'USDCAD=X', AUDUSD: 'AUDUSD=X', USDCHF: 'USDCHF=X', USDCNY: 'USDCNY=X', BTCUSD: 'BTC-USD', 'BRK.B': 'BRK-B', BRKB: 'BRK-B', FB: 'META',
 };
 
-/**
- * Reference data: names, types and descriptions for the default instruments. The px/vol/beta
- * values only drive the simulated engine (used when the data server isn't running).
- */
+/** Reference data: names, types and descriptions for the default instruments (shown until, and
+ *  alongside, the live data; never used as prices or statistics). */
 export const REF = {
-  '^GSPC': ['S&P 500', 'INDEX', 6800, 0.17, 1, 'Capitalization-weighted index of 500 leading U.S. companies; the standard benchmark for U.S. large-cap equities.'],
-  '^DJI': ['Dow Jones Industrial Average', 'INDEX', 47000, 0.16, 0.92, 'Price-weighted index of 30 large U.S. blue-chip companies.'],
-  '^IXIC': ['Nasdaq Composite', 'INDEX', 23000, 0.22, 1.15, 'Capitalization-weighted index of all common stocks listed on the Nasdaq exchange; technology-heavy.'],
-  '^NDX': ['Nasdaq-100', 'INDEX', 25000, 0.23, 1.18, 'The 100 largest non-financial companies listed on Nasdaq.'],
-  '^RUT': ['Russell 2000', 'INDEX', 2450, 0.23, 1.15, 'Index of roughly 2,000 small-capitalization U.S. companies.'],
-  '^VIX': ['Cboe Volatility Index', 'INDEX', 16, 0.9, -3.5, 'Market expectation of 30-day S&P 500 volatility, derived from index option prices.'],
-  '^STOXX50E': ['EURO STOXX 50', 'INDEX', 5700, 0.17, 0.72, 'Blue-chip index of 50 large companies from eurozone countries.'],
-  '^FTSE': ['FTSE 100', 'INDEX', 9700, 0.14, 0.55, 'Capitalization-weighted index of the 100 largest companies listed on the London Stock Exchange.'],
-  '^GDAXI': ['DAX', 'INDEX', 24000, 0.18, 0.8, 'Total-return index of 40 major German companies listed in Frankfurt.'],
-  '^N225': ['Nikkei 225', 'INDEX', 50000, 0.21, 0.62, 'Price-weighted index of 225 large companies on the Tokyo Stock Exchange Prime Market.'],
-  '^HSI': ['Hang Seng Index', 'INDEX', 26000, 0.24, 0.6, 'Free-float capitalization-weighted index of the largest companies listed in Hong Kong.'],
-  '^TNX': ['U.S. 10-Year Treasury Yield', 'RATE', 4.15, 0.22, 0.25, 'Yield on the benchmark 10-year U.S. Treasury note, in percent.'],
-  'DX-Y.NYB': ['U.S. Dollar Index', 'INDEX', 99, 0.07, -0.1, 'Value of the U.S. dollar against a basket of six major currencies, led by the euro.'],
-  'EURUSD=X': ['Euro / U.S. Dollar', 'FX', 1.16, 0.075, 0.08, 'Spot exchange rate: U.S. dollars per euro.'],
-  'USDJPY=X': ['U.S. Dollar / Japanese Yen', 'FX', 155, 0.09, 0.15, 'Spot exchange rate: Japanese yen per U.S. dollar.'],
-  'GBPUSD=X': ['British Pound / U.S. Dollar', 'FX', 1.33, 0.08, 0.1, 'Spot exchange rate: U.S. dollars per pound.'],
-  'USDCHF=X': ['U.S. Dollar / Swiss Franc', 'FX', 0.8, 0.08, 0.05, 'Spot exchange rate: Swiss francs per U.S. dollar.'],
-  'USDCAD=X': ['U.S. Dollar / Canadian Dollar', 'FX', 1.38, 0.06, -0.1, 'Spot exchange rate: Canadian dollars per U.S. dollar.'],
-  'AUDUSD=X': ['Australian Dollar / U.S. Dollar', 'FX', 0.66, 0.1, 0.3, 'Spot exchange rate: U.S. dollars per Australian dollar.'],
-  'GC=F': ['Gold futures', 'FUT', 4200, 0.16, 0.1, 'COMEX gold futures, front contract, in dollars per troy ounce.'],
-  'CL=F': ['WTI crude oil futures', 'FUT', 60, 0.35, 0.4, 'NYMEX West Texas Intermediate crude futures, front contract, dollars per barrel.'],
-  'BTC-USD': ['Bitcoin / U.S. Dollar', 'CRYPTO', 90000, 0.5, 1.3, 'Bitcoin spot price in U.S. dollars.'],
-  SPY: ['SPDR S&P 500 ETF Trust', 'ETF', 680, 0.17, 1, 'Tracks the S&P 500 index.'],
-  QQQ: ['Invesco QQQ Trust', 'ETF', 610, 0.22, 1.15, 'Tracks the Nasdaq-100 index.'],
-  IWM: ['iShares Russell 2000 ETF', 'ETF', 245, 0.23, 1.15, 'Tracks the Russell 2000 small-cap index.'],
-  EFA: ['iShares MSCI EAFE ETF', 'ETF', 95, 0.15, 0.75, 'Large and mid-cap stocks in developed markets outside the U.S. and Canada.'],
-  EEM: ['iShares MSCI Emerging Markets ETF', 'ETF', 55, 0.18, 0.7, 'Large and mid-cap emerging-market stocks.'],
-  TLT: ['iShares 20+ Year Treasury Bond ETF', 'ETF', 89, 0.15, -0.1, 'U.S. Treasury bonds with more than 20 years to maturity.'],
-  HYG: ['iShares iBoxx $ High Yield Corporate Bond ETF', 'ETF', 80, 0.07, 0.35, 'U.S. dollar high-yield corporate bonds.'],
-  GLD: ['SPDR Gold Shares', 'ETF', 390, 0.16, 0.1, 'Backed by physical gold bullion.'],
-  USO: ['United States Oil Fund', 'ETF', 72, 0.35, 0.4, 'Tracks front-month WTI crude oil futures.'],
-  UUP: ['Invesco DB US Dollar Index Bullish Fund', 'ETF', 27, 0.07, -0.1, 'Long U.S. dollar futures against a basket of major currencies.'],
-  XLK: ['Technology Select Sector SPDR', 'ETF', 290, 0.24, 1.2, 'S&P 500 information technology sector.'],
-  XLF: ['Financial Select Sector SPDR', 'ETF', 53, 0.18, 1.05, 'S&P 500 financials sector.'],
-  XLV: ['Health Care Select Sector SPDR', 'ETF', 150, 0.15, 0.7, 'S&P 500 health care sector.'],
-  XLY: ['Consumer Discretionary Select Sector SPDR', 'ETF', 235, 0.22, 1.15, 'S&P 500 consumer discretionary sector.'],
-  XLC: ['Communication Services Select Sector SPDR', 'ETF', 115, 0.2, 1.05, 'S&P 500 communication services sector.'],
-  XLI: ['Industrial Select Sector SPDR', 'ETF', 155, 0.17, 1, 'S&P 500 industrials sector.'],
-  XLP: ['Consumer Staples Select Sector SPDR', 'ETF', 78, 0.13, 0.55, 'S&P 500 consumer staples sector.'],
-  XLE: ['Energy Select Sector SPDR', 'ETF', 90, 0.27, 0.8, 'S&P 500 energy sector.'],
-  XLU: ['Utilities Select Sector SPDR', 'ETF', 85, 0.16, 0.5, 'S&P 500 utilities sector.'],
-  XLRE: ['Real Estate Select Sector SPDR', 'ETF', 41, 0.19, 0.85, 'S&P 500 real estate sector.'],
-  XLB: ['Materials Select Sector SPDR', 'ETF', 90, 0.18, 0.95, 'S&P 500 materials sector.'],
-  NVDA: ['NVIDIA Corporation', 'EQUITY', 180, 0.5, 1.7, 'Designs GPUs, data-center accelerators, networking and software platforms used for AI training and inference, gaming, visualization and automotive.'],
-  AAPL: ['Apple Inc.', 'EQUITY', 260, 0.26, 1.1, 'Designs and sells smartphones, personal computers, tablets, wearables and accessories, alongside a services business spanning app distribution, cloud storage, payments and subscriptions.'],
-  MSFT: ['Microsoft Corporation', 'EQUITY', 480, 0.25, 0.95, 'Develops operating systems, productivity software and cloud computing services across productivity and business processes, intelligent cloud and personal computing.'],
-  GOOGL: ['Alphabet Inc.', 'EQUITY', 300, 0.3, 1.05, 'Parent of Google search and advertising, YouTube, Android, Google Cloud and longer-dated ventures.'],
-  AMZN: ['Amazon.com, Inc.', 'EQUITY', 230, 0.32, 1.2, 'Runs online retail marketplaces, subscriptions and advertising, and provides cloud infrastructure through Amazon Web Services.'],
-  AVGO: ['Broadcom Inc.', 'EQUITY', 350, 0.42, 1.4, 'Designs semiconductors for networking, data centers, broadband and wireless, and sells infrastructure software.'],
-  META: ['Meta Platforms, Inc.', 'EQUITY', 650, 0.38, 1.25, 'Operates Facebook, Instagram, WhatsApp and Messenger, funded mainly by advertising, and invests in AI and mixed-reality hardware.'],
-  TSLA: ['Tesla, Inc.', 'EQUITY', 420, 0.6, 2, 'Designs and manufactures electric vehicles and battery energy-storage systems, and develops driver-assistance software.'],
-  'BRK-B': ['Berkshire Hathaway Inc.', 'EQUITY', 500, 0.17, 0.85, 'Holding company with insurance, railroad, utility and manufacturing subsidiaries and a large equity portfolio.'],
-  JPM: ['JPMorgan Chase & Co.', 'EQUITY', 300, 0.22, 1.05, 'Diversified bank offering consumer and community banking, corporate and investment banking, commercial banking and asset and wealth management.'],
-};
-
-/** Sector defaults that shape simulated fundamentals (price/sales, gross margin, operating margin, growth, dividend yield). */
-export const SECTOR_PROFILE = {
-  'Information Technology': [12, 0.65, 0.35, 0.15, 0.006],
-  'Communication Services': [7, 0.6, 0.3, 0.12, 0.005],
-  'Consumer Discretionary': [3, 0.4, 0.1, 0.08, 0.004],
-  Financials: [3.5, 0.6, 0.35, 0.06, 0.02],
-  'Health Care': [4, 0.6, 0.2, 0.06, 0.015],
-  Industrials: [2.5, 0.32, 0.14, 0.05, 0.015],
-  'Consumer Staples': [2, 0.38, 0.15, 0.04, 0.025],
-  Energy: [1.4, 0.3, 0.14, 0.02, 0.035],
-  Utilities: [2.5, 0.4, 0.22, 0.04, 0.03],
-  'Real Estate': [8, 0.6, 0.3, 0.04, 0.035],
-  Materials: [2, 0.3, 0.14, 0.03, 0.02],
+  '^GSPC': ['S&P 500', 'INDEX', 'Capitalization-weighted index of 500 leading U.S. companies; the standard benchmark for U.S. large-cap equities.'],
+  '^DJI': ['Dow Jones Industrial Average', 'INDEX', 'Price-weighted index of 30 large U.S. blue-chip companies.'],
+  '^IXIC': ['Nasdaq Composite', 'INDEX', 'Capitalization-weighted index of all common stocks listed on the Nasdaq exchange; technology-heavy.'],
+  '^NDX': ['Nasdaq-100', 'INDEX', 'The 100 largest non-financial companies listed on Nasdaq.'],
+  '^RUT': ['Russell 2000', 'INDEX', 'Index of roughly 2,000 small-capitalization U.S. companies.'],
+  '^VIX': ['Cboe Volatility Index', 'INDEX', 'Market expectation of 30-day S&P 500 volatility, derived from index option prices.'],
+  '^STOXX50E': ['EURO STOXX 50', 'INDEX', 'Blue-chip index of 50 large companies from eurozone countries.'],
+  '^FTSE': ['FTSE 100', 'INDEX', 'Capitalization-weighted index of the 100 largest companies listed on the London Stock Exchange.'],
+  '^GDAXI': ['DAX', 'INDEX', 'Total-return index of 40 major German companies listed in Frankfurt.'],
+  '^N225': ['Nikkei 225', 'INDEX', 'Price-weighted index of 225 large companies on the Tokyo Stock Exchange Prime Market.'],
+  '^HSI': ['Hang Seng Index', 'INDEX', 'Free-float capitalization-weighted index of the largest companies listed in Hong Kong.'],
+  '^TNX': ['U.S. 10-Year Treasury Yield', 'RATE', 'Yield on the benchmark 10-year U.S. Treasury note, in percent.'],
+  'DX-Y.NYB': ['U.S. Dollar Index', 'INDEX', 'Value of the U.S. dollar against a basket of six major currencies, led by the euro.'],
+  'EURUSD=X': ['Euro / U.S. Dollar', 'FX', 'Spot exchange rate: U.S. dollars per euro.'],
+  'USDJPY=X': ['U.S. Dollar / Japanese Yen', 'FX', 'Spot exchange rate: Japanese yen per U.S. dollar.'],
+  'GBPUSD=X': ['British Pound / U.S. Dollar', 'FX', 'Spot exchange rate: U.S. dollars per pound.'],
+  'USDCHF=X': ['U.S. Dollar / Swiss Franc', 'FX', 'Spot exchange rate: Swiss francs per U.S. dollar.'],
+  'USDCAD=X': ['U.S. Dollar / Canadian Dollar', 'FX', 'Spot exchange rate: Canadian dollars per U.S. dollar.'],
+  'AUDUSD=X': ['Australian Dollar / U.S. Dollar', 'FX', 'Spot exchange rate: U.S. dollars per Australian dollar.'],
+  'GC=F': ['Gold futures', 'FUT', 'COMEX gold futures, front contract, in dollars per troy ounce.'],
+  'CL=F': ['WTI crude oil futures', 'FUT', 'NYMEX West Texas Intermediate crude futures, front contract, dollars per barrel.'],
+  'BTC-USD': ['Bitcoin / U.S. Dollar', 'CRYPTO', 'Bitcoin spot price in U.S. dollars.'],
+  SPY: ['SPDR S&P 500 ETF Trust', 'ETF', 'Tracks the S&P 500 index.'],
+  QQQ: ['Invesco QQQ Trust', 'ETF', 'Tracks the Nasdaq-100 index.'],
+  IWM: ['iShares Russell 2000 ETF', 'ETF', 'Tracks the Russell 2000 small-cap index.'],
+  EFA: ['iShares MSCI EAFE ETF', 'ETF', 'Large and mid-cap stocks in developed markets outside the U.S. and Canada.'],
+  EEM: ['iShares MSCI Emerging Markets ETF', 'ETF', 'Large and mid-cap emerging-market stocks.'],
+  TLT: ['iShares 20+ Year Treasury Bond ETF', 'ETF', 'U.S. Treasury bonds with more than 20 years to maturity.'],
+  HYG: ['iShares iBoxx $ High Yield Corporate Bond ETF', 'ETF', 'U.S. dollar high-yield corporate bonds.'],
+  GLD: ['SPDR Gold Shares', 'ETF', 'Backed by physical gold bullion.'],
+  USO: ['United States Oil Fund', 'ETF', 'Tracks front-month WTI crude oil futures.'],
+  UUP: ['Invesco DB US Dollar Index Bullish Fund', 'ETF', 'Long U.S. dollar futures against a basket of major currencies.'],
+  XLK: ['Technology Select Sector SPDR', 'ETF', 'S&P 500 information technology sector.'],
+  XLF: ['Financial Select Sector SPDR', 'ETF', 'S&P 500 financials sector.'],
+  XLV: ['Health Care Select Sector SPDR', 'ETF', 'S&P 500 health care sector.'],
+  XLY: ['Consumer Discretionary Select Sector SPDR', 'ETF', 'S&P 500 consumer discretionary sector.'],
+  XLC: ['Communication Services Select Sector SPDR', 'ETF', 'S&P 500 communication services sector.'],
+  XLI: ['Industrial Select Sector SPDR', 'ETF', 'S&P 500 industrials sector.'],
+  XLP: ['Consumer Staples Select Sector SPDR', 'ETF', 'S&P 500 consumer staples sector.'],
+  XLE: ['Energy Select Sector SPDR', 'ETF', 'S&P 500 energy sector.'],
+  XLU: ['Utilities Select Sector SPDR', 'ETF', 'S&P 500 utilities sector.'],
+  XLRE: ['Real Estate Select Sector SPDR', 'ETF', 'S&P 500 real estate sector.'],
+  XLB: ['Materials Select Sector SPDR', 'ETF', 'S&P 500 materials sector.'],
+  NVDA: ['NVIDIA Corporation', 'EQUITY', 'Designs GPUs, data-center accelerators, networking and software platforms used for AI training and inference, gaming, visualization and automotive.'],
+  AAPL: ['Apple Inc.', 'EQUITY', 'Designs and sells smartphones, personal computers, tablets, wearables and accessories, alongside a services business spanning app distribution, cloud storage, payments and subscriptions.'],
+  MSFT: ['Microsoft Corporation', 'EQUITY', 'Develops operating systems, productivity software and cloud computing services across productivity and business processes, intelligent cloud and personal computing.'],
+  GOOGL: ['Alphabet Inc.', 'EQUITY', 'Parent of Google search and advertising, YouTube, Android, Google Cloud and longer-dated ventures.'],
+  AMZN: ['Amazon.com, Inc.', 'EQUITY', 'Runs online retail marketplaces, subscriptions and advertising, and provides cloud infrastructure through Amazon Web Services.'],
+  AVGO: ['Broadcom Inc.', 'EQUITY', 'Designs semiconductors for networking, data centers, broadband and wireless, and sells infrastructure software.'],
+  META: ['Meta Platforms, Inc.', 'EQUITY', 'Operates Facebook, Instagram, WhatsApp and Messenger, funded mainly by advertising, and invests in AI and mixed-reality hardware.'],
+  TSLA: ['Tesla, Inc.', 'EQUITY', 'Designs and manufactures electric vehicles and battery energy-storage systems, and develops driver-assistance software.'],
+  'BRK-B': ['Berkshire Hathaway Inc.', 'EQUITY', 'Holding company with insurance, railroad, utility and manufacturing subsidiaries and a large equity portfolio.'],
+  JPM: ['JPMorgan Chase & Co.', 'EQUITY', 'Diversified bank offering consumer and community banking, corporate and investment banking, commercial banking and asset and wealth management.'],
 };
 
 // ---------------------------------------------------------------- funds
@@ -172,8 +142,8 @@ export const SECTOR_PROFILE = {
  * are the major U.S.-listed ETFs that provide it. Themes are a human definition (like the
  * benchmark list); which fund represents a theme, and how big each theme is, come from live data:
  * the representative is the candidate with the most assets, and a theme's size is the total
- * assets of its candidates. Candidates are listed roughly largest first only so offline mode
- * (no asset data) still picks sensible representatives.
+ * assets of its candidates. Candidates are listed roughly largest first, so a sensible fund
+ * represents each theme even before the asset data arrives.
  */
 export const THEME_GROUPS = [
   { k: 'U.S. STOCKS', asset: 'U.S. equity', themes: [

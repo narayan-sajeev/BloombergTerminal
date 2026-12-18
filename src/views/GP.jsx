@@ -1,6 +1,6 @@
 // Security > CHART tab: price chart with indicators.
 import React, { useMemo, useCallback, useEffect, useState } from 'react';
-import { getBars, getMeta, quote, dps, isLive, isSimSym, api, cachedApi, S, windowStart, simIntradaySeries, TFS } from '../lib/data.js';
+import { getBars, getMeta, quote, dps, isLive, api, cachedApi, S, windowStart, TFS } from '../lib/data.js';
 import { fx, fsg, fpct, cls, dateLabel } from '../lib/format.js';
 import { drawPrice, drawLines, C } from '../lib/charts.js';
 import { Canvas, Head, Seg, Empty, usePan, useFullHistory, useChartHintSeen, TOUCH } from '../ui.jsx';
@@ -67,7 +67,7 @@ export function GPView({ syms, tf, onTf, tick, opt, setOpt }) {
 }
 
 function Single({ sym, tf, onTf, tick, opt, setOpt }) {
-  const intra = tf === '1D' || tf === '5D', liveIntra = isLive() && intra && !S.csv.has(sym) && !isSimSym(sym);
+  const intra = tf === '1D' || tf === '5D', liveIntra = isLive() && intra && !S.csv.has(sym);
   const [ib, setIb] = useState(null), [ie, setIe] = useState(null), bucket = Math.floor(Date.now() / 60e3); // intraday bars every minute
   useEffect(() => {
     if (!liveIntra) return;
@@ -80,7 +80,7 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const [earn, setEarn] = useState(null);
   const isEq = getMeta(sym).type === 'EQUITY';
   useEffect(() => {
-    if (!isLive() || !isEq || isSimSym(sym)) return undefined;
+    if (!isLive() || !isEq) return undefined;
     let on = true;
     cachedApi(`/api/earnings?sym=${encodeURIComponent(sym)}`, 1800e3, 60000).then((j) => on && setEarn({ sym, ...j })).catch(() => on && setEarn({ sym, events: [] }));
     return () => { on = false; };
@@ -92,7 +92,7 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
   const [more, setMore] = useState(null);
   const full = tf === 'MAX', fh = useFullHistory(sym, full || more === sym);
   const src = !intra && (full || fh.ready) ? fullBars(sym) : getBars(sym);
-  const canMore = !intra && !full && isLive() && !fh.ready && !fh.err && !S.csv.has(sym) && !isSimSym(sym);
+  const canMore = !intra && !full && isLive() && !fh.ready && !fh.err && !S.csv.has(sym);
 
   // scroll sideways to move the window back in time: by bars on daily charts (periods shorter
   // than MAX), by whole sessions on live 1D/5D charts (the server keeps about 60 sessions)
@@ -113,7 +113,7 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
       if (!ibOk) return null;
       const e = Math.max(nWin, starts.length - pan), st = e - nWin;
       d = intraSeries(ib.bars, starts[st], e < starts.length ? starts[e] : ib.bars.length);
-    } else if (intra) d = intraSeries(simIntradaySeries(sym, tf));
+    } else if (intra) return null; // imported (CSV) data has no intraday bars
     else { d = dailySeries(src, tf, pan); d.marks = eventMarks(src, d.bars, full ? fullEvents(sym) : S.events[sym], earnOk); }
     return { ...d, dp: dps(sym), tf, intra };
   }, [sym, tf, tick, ib, liveIntra, pan, starts, nWin, earnOk, src]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,7 +151,6 @@ function Single({ sym, tf, onTf, tick, opt, setOpt }) {
         {(full || more === sym) && fh.loading && <span className="amb blink">LOADING {full ? 'FULL' : 'OLDER'} HISTORY…</span>}
         {full && fh.err && <span className="neg" title={fh.err}>FULL HISTORY UNAVAILABLE · SHOWING 10Y</span>}
         {pan > 0 && D && <><span className="amb">{intra ? [...new Set([D.bars[0].t.slice(0, 10), D.bars[D.bars.length - 1].t.slice(0, 10)])].join(' → ') : `${D.bars[0].t} → ${D.bars[D.bars.length - 1].t}`}</span><button className="btn" onClick={reset} title="Jump back to the latest data">LATEST ▶▶</button></>}
-        {isSimSym(sym) && <span className="neg">[SIMULATED · NO LIVE DATA]</span>}
         {earnDays != null && earnDays <= EARN_SOON_DAYS && <span className="mut" title="Next expected earnings release (Yahoo Finance); shown in the three weeks before it">EARNINGS <span className="amb">{dateLabel(earnOk.next)}</span> <span className="amb">{earnDays === 0 ? 'TODAY' : earnDays === 1 ? 'TOMORROW' : `IN ${earnDays} DAYS`}</span></span>}
         {pan === 0 && onPan && !hintSeen && (TOUCH
           ? <span className="mut" title="Tap for prices, drag one finger to measure, drag two fingers sideways to move back and forward in time.">DRAG TO MEASURE · 2 FINGERS ⇆ TO PAN</span>

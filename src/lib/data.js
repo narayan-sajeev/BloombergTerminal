@@ -1,15 +1,14 @@
-// Data layer: talks to terminal_server.py when it's running ("LIVE"), otherwise falls back
-// to the simulated engine ("SIM"). Views read through these functions and never care which.
+// Data layer: everything comes from terminal_server.py (live data from Yahoo, SEC, the Treasury,
+// FRED and the agencies). Nothing is ever generated or estimated: a value is either real or shown
+// as unavailable. Without the server the terminal shows an offline screen instead (main.jsx).
 import { std, mean, pearson } from './analytics.js';
-import { sessionInfo } from './format.js';
-import { REF, FALLBACK_TOP, BENCH, TFS, ETF_INFO, MONITORS } from './universe.js';
-import { simDaily, simIntraday, simFin, simCurve, rng, gauss } from './sim.js';
+import { REF, BENCH, TFS, ETF_INFO, MONITORS } from './universe.js';
 
 export const API_BASE = typeof location !== 'undefined' && location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8765';
 
 export const S = {
-  mode: 'SIM', bars: {}, events: {}, meta: {}, fin: {}, finErr: {}, curve: null, curveErr: null,
-  universe: null, uniMap: new Map(), miss: new Set(), dir: {}, csv: new Set(), anchor: {},
+  mode: 'OFFLINE', bars: {}, events: {}, meta: {}, fin: {}, finErr: {}, curve: null, curveErr: null,
+  universe: null, uniMap: new Map(), dir: {}, csv: new Set(), anchor: {}, failed: new Set(),
   lastPoll: null, bootWarn: null, bootErr: null, server: null,
 };
 export const isLive = () => S.mode === 'LIVE';
@@ -72,15 +71,14 @@ export function sectorWeights() {
 }
 
 export async function loadUniverse() {
-  if (isLive()) {
-    try { setUniverse(await api('/api/universe', 90000)); return; } catch (e) { S.bootWarn = 'S&P 500 weights unavailable (' + e.message + '); using built-in snapshot'; }
+  try { setUniverse(await api('/api/universe', 90000)); } catch (e) {
+    // no stand-in list: the screens built on the S&P 500 say it's unavailable
+    setUniverse({ holdings: [], source: null });
+    S.bootWarn = 'S&P 500 constituents unavailable (' + e.message + ')';
   }
-  setUniverse(FALLBACK_TOP);
 }
 
 // ---------------------------------------------------------------- reference data
-const TOTAL_SP500_CAP = 57e12; // approximate; only scales simulated company sizes
-
 /** Display names for monitor instruments (WEI, WCRS, CMDTY, CRYPTO). */
 const MON_NAMES = Object.fromEntries(Object.values(MONITORS).flatMap((m) => m.groups.flatMap(([, rows]) => rows.map(([s, n]) => [s, n]))));
 
@@ -93,30 +91,13 @@ export function inferType(sym) {
   if (/^\^/.test(sym) || /^\d{6}\.SS$/.test(sym) || sym === 'FTSEMIB.MI' || sym === 'DX-Y.NYB') return 'INDEX';
   return 'EQUITY';
 }
-// Simulation parameters by type and ETF category: [price range lo, hi, vol, beta, drift]
-const SIM_BY_TYPE = { FX: [0.6, 1.6, 0.08, 0.05, 0], INDEX: [2000, 40000, 0.18, 0.8, 0.07], FUT: [3, 3000, 0.3, 0.3, 0.02], CRYPTO: [0.2, 500, 0.75, 1.5, 0.15] };
-const SIM_BY_CAT = { BONDS: [0.06, 0.05, 0.035], COMMODITIES: [0.16, 0.1, 0.05], CRYPTO: [0.55, 1.4, 0.3],
-  INTERNATIONAL: [0.17, 0.75, 0.06], SECTORS: [0.21, 1, 0.09], 'U.S. STOCKS': [0.18, 1, 0.1] };
 
+/** What's known before any data arrives: name, type, description and S&P 500 sector. No prices,
+ *  sizes or statistics; those only ever come from live data. */
 function baseMeta(sym) {
-  const r = REF[sym], u = uniEntry(sym);
-  if (r) {
-    const [name, type, px, vol, beta, desc] = r;
-    return { sym, name, type, px, vol, beta, desc, sector: u ? u.sector : null, known: true,
-      avgVol: type === 'EQUITY' || type === 'ETF' ? 3e7 : type === 'INDEX' ? 2e9 : 0,
-      mcap: u ? (u.weight / 100) * TOTAL_SP500_CAP : null, mu: type === 'EQUITY' ? 0.1 : type === 'RATE' || type === 'FX' ? 0 : 0.07 };
-  }
-  const h = rng('META:' + sym), type = inferType(sym);
-  if (type !== 'EQUITY') {
-    const e = ETF_INFO[sym], [lo, hi, v0, b0, mu0] = SIM_BY_TYPE[type] || [20, 400, 0.18, 1, 0.07];
-    const [vol, beta, mu] = e ? SIM_BY_CAT[e.group] : [v0, b0, mu0];
-    return { sym, name: e ? `${sym} · ${e.what}` : MON_NAMES[sym] || sym, type, px: +(lo * Math.pow(hi / lo, h())).toFixed(4), vol: vol * (0.85 + 0.3 * h()), beta,
-      sector: null, known: false, synthetic: true, avgVol: type === 'ETF' ? 5e6 : 0, mcap: null, mu };
-  }
-  const px = +(10 + h() * 290).toFixed(2);
-  return { sym, name: u ? u.name : sym, type, px, vol: 0.22 + h() * 0.3, beta: 0.7 + h() * 0.8,
-    sector: u ? u.sector : null, known: false, synthetic: !u, avgVol: 5e6,
-    mcap: u ? (u.weight / 100) * TOTAL_SP500_CAP : px * 1e8 * (1 + h() * 20), mu: 0.08 };
+  const r = REF[sym], u = uniEntry(sym), e = ETF_INFO[sym];
+  return { sym, name: r ? r[0] : e ? `${sym} · ${e.what}` : MON_NAMES[sym] || (u ? u.name : sym), type: r ? r[1] : inferType(sym),
+    desc: r ? r[2] : null, sector: u ? u.sector : null, known: !!r };
 }
 
 export function getMeta(sym) { return S.meta[sym] || (S.meta[sym] = baseMeta(sym)); }
@@ -129,7 +110,7 @@ function applyRealMeta(sym, rm, bars) {
   for (let i = Math.max(1, n - 252); i < n; i++) lr.push(Math.log(bars[i].c / bars[i - 1].c));
   const vol = std(lr) * Math.sqrt(252);
   S.meta[sym] = { ...base, type, name: (base.known && REF[sym] ? base.name : rm.name) || base.name, exch: rm.exch, ccy: rm.ccy, first: rm.first,
-    vol: vol > 0 ? vol : base.vol, avgVol: mean(bars.slice(-30).map((b) => b.v)) || 0, real: true, synthetic: false };
+    vol: vol > 0 ? vol : null, avgVol: mean(bars.slice(-30).map((b) => b.v)) || 0, real: true };
 }
 
 export function dps(sym) {
@@ -140,30 +121,25 @@ export function dps(sym) {
 }
 
 // ---------------------------------------------------------------- prices
-export function getBars(sym) {
-  if (!S.bars[sym]) {
-    if (isLive() && !S.csv.has(sym)) S.miss.add(sym);
-    S.bars[sym] = simDaily(sym, getMeta(sym));
-    S.anchor[sym] = S.bars[sym][S.bars[sym].length - 1].c;
-  }
-  return S.bars[sym];
-}
-export const isSimSym = (s) => isLive() && S.miss.has(s);
-export const hasData = (s) => !!S.bars[s] && (!isLive() || !S.miss.has(s) || S.csv.has(s));
+/** A symbol's daily bars, or an empty list if they haven't loaded (or couldn't be): never made up. */
+const NO_BARS = Object.freeze([]);
+export function getBars(sym) { return S.bars[sym] || NO_BARS; }
+export const hasData = (s) => !!(S.bars[s] && S.bars[s].length);
 
 const LOADING = {};
 export function ensure(sym) {
-  if (!isLive() || S.csv.has(sym)) { getBars(sym); return Promise.resolve(true); }
-  if (S.bars[sym] && !S.miss.has(sym)) return Promise.resolve(true);
+  if (S.bars[sym] && S.bars[sym].length) return Promise.resolve(true);
+  if (!isLive()) return Promise.reject(new Error('offline'));
   if (!LOADING[sym]) {
     LOADING[sym] = api('/api/history?sym=' + encodeURIComponent(sym))
       .then((j) => {
         if (!j.bars || j.bars.length < 2) throw new Error('no price history');
         S.bars[sym] = j.bars; S.events[sym] = j.events || { div: [], split: [] };
-        S.anchor[sym] = j.bars[j.bars.length - 1].c; S.miss.delete(sym);
+        S.anchor[sym] = j.bars[j.bars.length - 1].c; S.failed.delete(sym);
         applyRealMeta(sym, j.meta || {}, j.bars);
         return true;
       })
+      .catch((e) => { S.failed.add(sym); throw e; })
       .finally(() => { delete LOADING[sym]; });
   }
   return LOADING[sym];
@@ -177,11 +153,14 @@ export async function ensureAll(syms, onEach) {
 }
 
 export function quote(sym) {
-  const b = getBars(sym), n = b.length, last = b[n - 1].c, prev = n > 1 ? b[n - 2].c : b[n - 1].o;
+  const b = getBars(sym), n = b.length;
+  if (!n) return { last: null, prev: null, chg: null, pct: null, date: null };
+  const last = b[n - 1].c, prev = n > 1 ? b[n - 2].c : b[n - 1].o;
   return { last, prev, chg: last - prev, pct: (last / prev - 1) * 100, date: b[n - 1].t };
 }
 
 export function priceStats(b) {
+  if (!b.length) return { last: null, hi: null, lo: null, r5d: null, r1m: null, r3m: null, r6m: null, r1y: null, r3y: null, ytd: null, avgV: null, rv: null };
   const n = b.length, last = b[n - 1].c, year = b.slice(Math.max(0, n - 252));
   let hi = -Infinity, lo = Infinity;
   for (const x of year) { hi = Math.max(hi, x.h); lo = Math.min(lo, x.l); }
@@ -195,7 +174,9 @@ export function priceStats(b) {
 
 /** Returns over a named period from daily bars. */
 export function periodReturn(sym, period) {
-  const b = getBars(sym), n = b.length, last = b[n - 1].c;
+  const b = getBars(sym), n = b.length;
+  if (!n) return null;
+  const last = b[n - 1].c;
   const k = { '1D': 1, '1W': 5, '1M': 21, '3M': 63, '6M': 126, '1Y': 252 }[period];
   if (k) return n > k ? (last / b[n - 1 - k].c - 1) * 100 : null;
   if (period === 'YTD') { const y = b[n - 1].t.slice(0, 4), yi = b.findIndex((x) => x.t.slice(0, 4) === y); return yi > 0 ? (last / b[yi - 1].c - 1) * 100 : null; }
@@ -223,17 +204,6 @@ export function windowStart(bars, tf) {
   return Math.max(0, n - (TFN[tf] || 252));
 }
 
-/** Simulated intraday bars for the 1D/5D chart (live mode fetches real ones). */
-export function simIntradaySeries(sym, tf) {
-  const all = getBars(sym), n = all.length, days = tf === '1D' ? 1 : 5, per = tf === '1D' ? 78 : 13, ses = sessionInfo(), out = [];
-  for (let k = Math.max(0, n - days); k < n; k++) {
-    let cnt = per;
-    if (k === n - 1 && ses.open && !S.csv.has(sym)) cnt = Math.max(2, Math.ceil(ses.elapsed / (390 / per)));
-    out.push(...simIntraday(all[k], cnt, per, sym));
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------- live updates
 /**
  * Latest price and previous close for the watchlist, in one batched request, so its rows can show
@@ -253,7 +223,7 @@ export async function preloadQuotes(list) {
  * batches them, 50 symbols to one upstream request, so one call covers what's on screen.
  */
 export async function pollQuotes(list) {
-  const syms = (list || Object.keys(S.bars)).filter((s) => S.bars[s] && !S.csv.has(s) && !S.miss.has(s));
+  const syms = (list || Object.keys(S.bars)).filter((s) => S.bars[s] && S.bars[s].length && !S.csv.has(s));
   for (let i = 0; i < syms.length; i += 150) {
     const chunk = syms.slice(i, i + 150);
     const j = await api('/api/quotes?syms=' + encodeURIComponent(chunk.join(',')), 25000);
@@ -274,42 +244,32 @@ export async function pollQuotes(list) {
   S.lastPoll = new Date();
 }
 
-/** One simulated tick: small mean-reverting moves on a random subset of instruments. */
-export function simTick() {
-  for (const sym in S.bars) {
-    if (S.csv.has(sym)) continue;
-    if (Math.random() < 0.5) { S.dir[sym] = 0; continue; }
-    const bars = S.bars[sym], b = bars[bars.length - 1], tv = getMeta(sym).vol / Math.sqrt(252), prev = b.c;
-    b.c *= Math.exp(tv * 0.04 * gauss(Math.random) - 0.03 * Math.log(b.c / S.anchor[sym]));
-    b.h = Math.max(b.h, b.c); b.l = Math.min(b.l, b.c);
-    if (b.v) b.v += Math.round((getMeta(sym).avgVol || 0) * 0.0005 * Math.random());
-    S.dir[sym] = b.c > prev ? 1 : b.c < prev ? -1 : 0;
-  }
-}
-
 // ---------------------------------------------------------------- rates
 export async function loadCurve() {
   if (!isLive()) return;
   try { S.curve = await api('/api/curve', 45000); } catch (e) { S.curveErr = e.message; }
 }
 export const TENORS = [['3M', 0.25], ['6M', 0.5], ['2Y', 2], ['5Y', 5], ['10Y', 10], ['30Y', 30]];
-/** Treasury curve [3M, 6M, 2Y, 5Y, 10Y, 30Y] as of `daysAgo` sessions back. */
+/** Treasury curve [3M, 6M, 2Y, 5Y, 10Y, 30Y] as of `daysAgo` sessions back, or null until it loads. */
 export function curveAt(daysAgo) {
   if (S.curve && S.curve.rows && S.curve.rows.length) { const rw = S.curve.rows; return rw[Math.max(0, rw.length - 1 - daysAgo)]; }
-  return simCurve(getBars('^TNX'), daysAgo);
+  return null;
 }
 export const curveIsReal = () => !!(S.curve && S.curve.rows && S.curve.rows.length);
-export const riskFree = () => curveAt(0)[0] / 100;
+/** The risk-free rate (3-month Treasury bill): from the Treasury curve, else Yahoo's 13-week T-bill
+ *  yield (^IRX); null if neither has loaded, so ratios that need it show as unavailable. */
+export function riskFree() {
+  const c = curveAt(0);
+  if (c && Number.isFinite(c[0])) return c[0] / 100;
+  const q = quote('^IRX');
+  return Number.isFinite(q.last) ? q.last / 100 : null;
+}
 
 // ---------------------------------------------------------------- fundamentals
 const FIN_LOADING = {};
 /** undefined = loading, null = unavailable, object = statements */
 export function getFin(sym) {
-  if (!isLive()) {
-    if (!(sym in S.fin)) S.fin[sym] = getMeta(sym).type === 'EQUITY' ? simFin(sym, getMeta(sym)) : null;
-    return S.fin[sym];
-  }
-  if (getMeta(sym).type !== 'EQUITY') return null;
+  if (!isLive() || getMeta(sym).type !== 'EQUITY') return null;
   return S.fin[sym];
 }
 export function ensureFin(sym) {
@@ -348,7 +308,9 @@ export function valuation(sym, px) {
 export function dividendTTM(sym) {
   const ev = S.events[sym];
   if (!ev || !ev.div) return null;
-  const b = getBars(sym), last = b[b.length - 1], cut = new Date(Date.parse(last.t) - 365 * 864e5).toISOString().slice(0, 10);
+  const b = getBars(sym);
+  if (!b.length) return null;
+  const last = b[b.length - 1], cut = new Date(Date.parse(last.t) - 365 * 864e5).toISOString().slice(0, 10);
   const amt = ev.div.filter((d) => d.t > cut).reduce((a, d) => a + d.amt, 0);
   return { amt, yld: last.c ? amt / last.c : null };
 }
