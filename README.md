@@ -37,7 +37,10 @@ Some decisions that shaped it:
 - **Fast without paid data.** The opening security, the watchlist's prices (one batched quote) and
   the S&P 500 movers load together, so the page appears complete; histories and every other screen's
   data then load in the background in order of what people open next. The server gzips what it sends
-  (the page goes from about 400 KB to 135 KB) and keeps connections open between requests. Live
+  (the page goes from about 400 KB to 135 KB) and keeps connections open between requests. The slowest
+  upstream sources (measured cold: FRED 5-25 s, the screener's fundamentals minutes, the release
+  calendar 2 s) start loading the moment the server starts, before any page asks; a page that asks
+  while one is loading waits for that same fetch instead of starting another. Live
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
 - **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the

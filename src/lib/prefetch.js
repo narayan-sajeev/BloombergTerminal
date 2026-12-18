@@ -67,15 +67,16 @@ export function prefetchScreens() {
 export function prefetchSecurity(sym) {
   if (!isLive() || !sym) return;
   const t = getMeta(sym).type, enc = encodeURIComponent(sym);
-  const tasks = [[`prof:${sym}`, () => ensureProfile(sym)]];
-  if (t === 'EQUITY') {
-    tasks.push(
-      [`fin:${sym}`, () => ensureFin(sym)],
-      [`earn:${sym}`, () => cachedApi(`/api/earnings?sym=${enc}`, 1800e3, 60000)],
-      [`filings:${sym}`, () => cachedApi(`/api/filings?sym=${enc}`, 3600e3, 40000)],
-      [`ins:${sym}`, () => cachedApi(`/api/insiders?sym=${enc}`, 3600e3, 90000)],
-    );
-  }
+  // Ordered by need and by how long each takes cold (measured): earnings dates first (the chart's
+  // markers need them, and a heavy SEC filer takes up to ~8 s), the quick profile alongside, then
+  // insider trades (~3 s) so they're ready by the time the tab is opened, then the quick rest.
+  const tasks = t === 'EQUITY' ? [
+    [`earn:${sym}`, () => cachedApi(`/api/earnings?sym=${enc}`, 1800e3, 60000)],
+    [`prof:${sym}`, () => ensureProfile(sym)],
+    [`ins:${sym}`, () => cachedApi(`/api/insiders?sym=${enc}`, 3600e3, 90000)],
+    [`fin:${sym}`, () => ensureFin(sym)],
+    [`filings:${sym}`, () => cachedApi(`/api/filings?sym=${enc}`, 3600e3, 40000)],
+  ] : [[`prof:${sym}`, () => ensureProfile(sym)]];
   add(tasks, true);
 }
 

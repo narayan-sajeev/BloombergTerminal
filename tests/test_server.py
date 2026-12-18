@@ -3,6 +3,7 @@ import datetime as dt
 import os
 import sys
 import tempfile
+import threading
 import unittest
 import re
 import time
@@ -220,6 +221,24 @@ class ReleaseCalendar(unittest.TestCase):
     def test_bls_schedule_table(self):
         ev = ts.parse_bls_schedule(self.BLS, "CPI", "CPI inflation")
         self.assertEqual([(e["date"], e["time"], e["ref"]) for e in ev], [("2027-01-13", "08:30", "Dec"), ("2027-06-10", "08:30", "May"), ("2027-10-14", "08:30", "Sep")])
+
+
+class Warmup(unittest.TestCase):
+    def test_eco_ids_match_the_page(self):
+        js = (Path(__file__).resolve().parent.parent / "src/lib/universe.js").read_text()
+        block = js[js.index("export const ECO"): js.index("];", js.index("export const ECO"))]
+        self.assertEqual(re.findall(r"id: '([A-Z0-9]+)'", block), ts.ECO_IDS)  # same order = same cache entry
+
+    def test_concurrent_gets_share_one_load(self):
+        c, calls = ts.Cache(Path(tempfile.mkdtemp())), []
+        def slow():
+            calls.append(1)
+            time.sleep(0.2)
+            return 42
+        th = [threading.Thread(target=lambda: c.get(("k",), 60, slow, disk=False)) for _ in range(5)]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        self.assertEqual(len(calls), 1)
 
 
 class CacheBehaviour(unittest.TestCase):

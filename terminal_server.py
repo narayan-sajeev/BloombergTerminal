@@ -144,7 +144,7 @@ class Cache:
     """
 
     def __init__(self, root: Path):
-        self.mem, self.lock, self.root = {}, threading.Lock(), root / "cache"
+        self.mem, self.lock, self.root, self.keylocks = {}, threading.Lock(), root / "cache", {}
         try:
             self.root.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -184,6 +184,18 @@ class Cache:
             hit = self.mem.get(key)
         if hit and time.time() - hit[0] < ttl:
             return hit[1]
+        # Callers asking for the same thing at the same time (the startup warm-up and the browser, or two
+        # visitors) share one upstream load: the first loads, the rest wait for its result.
+        with self.lock:
+            kl = self.keylocks.setdefault(key, threading.Lock())
+        with kl:
+            with self.lock:
+                hit = self.mem.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+            return self._load(key, ttl, loader, disk, quiet, hit)
+
+    def _load(self, key, ttl, loader, disk, quiet, hit):
         p = self._path(key) if disk else None
         if p and not hit and p.exists():  # warm start from disk if still fresh
             try:
@@ -1294,15 +1306,28 @@ def fred(ids):
         groups = {}
         for i in ids:
             groups.setdefault(FRED_FREQ.get(i, "?" + i), []).append(i)
-        for grp in groups.values():
+        # FRED answers slowly (seconds per file), so the four frequency groups (daily, weekly, monthly,
+        # quarterly) are requested at the same time rather than one after another
+        def group(grp):
             url = "https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode(
                 {"id": ",".join(grp), "cosd": ",".join([start] * len(grp))}, safe=",")
+            return grp, parse_fred_multi(fred_get(url))
+        if not _FRED["curl"]:
+            fred_get_probe = list(groups.values())[0]  # the first request settles Python vs curl before the rest go out
             try:
-                for sid, (dates, vals) in parse_fred_multi(fred_get(url)).items():
-                    if sid in grp:
-                        out[sid] = {"id": sid, "dates": dates, "values": vals}
+                g, res = group(fred_get_probe)
+                out.update({sid: {"id": sid, "dates": d, "values": v} for sid, (d, v) in res.items() if sid in g})
             except (Upstream, NotFound, csv.Error, ValueError, IndexError) as e:
-                log(f"FRED request for {','.join(grp)} failed: {e}")
+                log(f"FRED request for {','.join(fred_get_probe)} failed: {e}")
+                if "refused every connection type" in str(e):
+                    raise Upstream("FRED is refusing connections from this computer right now; try again later")
+        futs = [QPOOL.submit(group, g) for g in groups.values() if not all(i in out for i in g)]
+        for f in futs:
+            try:
+                g, res = f.result()
+                out.update({sid: {"id": sid, "dates": d, "values": v} for sid, (d, v) in res.items() if sid in g})
+            except (Upstream, NotFound, csv.Error, ValueError, IndexError) as e:
+                log(f"FRED group request failed: {e}")
                 if "refused every connection type" in str(e):  # refusing this machine outright: stop here
                     raise Upstream("FRED is refusing connections from this computer right now; try again later")
         t0 = time.time()
@@ -2551,13 +2576,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, {"error": str(e)})
 
 
+# The Economy tab's series, in the order the page requests them (same cache entry; checked by a test
+# against src/lib/universe.js)
+ECO_IDS = ["DFF", "T10Y2Y", "DFII10", "T10YIE", "CPIAUCSL", "CPILFESL", "PCEPILFE", "UNRATE", "PAYEMS", "ICSA",
+           "A191RL1Q225SBEA", "INDPRO", "RSAFS", "UMCSENT"]
+
+
 def warm_caches():
-    """Fetch the slow, rarely-changing data at startup so the page doesn't wait for it."""
-    for name, fn in (("S&P 500 constituents", universe), ("ETF assets", etf_assets_table)):
+    """Start the slow upstream fetches the moment the server starts, before any page asks: measured cold,
+    FRED takes 5-25 s, the release calendar 2 s and the screener's fundamentals minutes, while
+    everything else takes under a second. Each runs in its own thread; a page that asks while one is
+    still loading simply waits for that same load (see Cache.get)."""
+    def run(name, fn):
         try:
             fn()
         except Exception as e:  # noqa: BLE001 - the page retries and reports its own errors
-            log(f"warm-up: {name} unavailable ({e})")
+            log(f"warm-up: {name} unavailable ({str(e)[:160]})")
+    jobs = [("FRED economic data", lambda: fred(ECO_IDS)), ("release calendar", calendar), ("Treasury curve", curve),
+            ("S&P 500 constituents", universe), ("ETF assets", etf_assets_table)]
+    for name, fn in jobs:
+        threading.Thread(target=run, args=(name, fn), daemon=True).start()
+    # once the constituents are known: today's movers, and (running locally) the screener's
+    # fundamentals download, which takes a few minutes for all 500 companies
+    def after_universe():
+        run("S&P 500 constituents", universe)
+        run("S&P 500 movers", movers)
+        if not NO_SCREENER_JOB:
+            run("screener fundamentals", screen)
+    threading.Thread(target=after_universe, daemon=True).start()
 
 
 def clear_screen():
