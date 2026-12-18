@@ -28,11 +28,13 @@ import { loadCalendar } from './lib/calendar.js';
 
 const KEYS = { hist: 'mt.history', prefs: 'mt.prefs', watch: 'mt.watch' };
 /**
- * The security the terminal opens on: the one you were last looking at (saved in this browser), or on
- * a first visit the largest company in the S&P 500. A shared link (#MSFT/GP…) still wins. Set by boot().
+ * The terminal reopens where you left off: the last screen and tab (saved in this browser as its link,
+ * e.g. #MACRO/BTMM), and the last security for the ticker button. On a first visit it opens on the
+ * largest company in the S&P 500. A shared link (#MSFT/GP…) always wins. OPEN_SYM is set by boot().
  */
 let OPEN_SYM = null;
 const lastViewed = () => { const a = lsGet(KEYS.prefs, {}).active; return typeof a === 'string' && isSym(a) ? a : null; };
+const lastPage = () => { const p = lsGet(KEYS.prefs, {}).page; return typeof p === 'string' && p.startsWith('#') ? p : null; };
 
 /**
  * Shareable links: the address bar always reflects what's on screen, e.g. #AAPL/GP (AAPL's chart),
@@ -63,6 +65,8 @@ const OLD_KEYS = ['mt.portfolio.v3', 'mt.portfolio.v2', 'mt.portfolio', 'nokey-t
 /** Your own watchlist tickers, saved in this browser. */
 const savedWatch = () => { const w = lsGet(KEYS.watch, []); return Array.isArray(w) ? w.filter((s) => typeof s === 'string' && isSym(s)).slice(0, 60) : []; };
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+// the screen you were on last time, read before the app starts saving the current screen over it
+const START_PAGE = lastPage();
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage disabled */ } };
 // suggestions while typing: plain words for screens and tabs first, then the commands
 const HINTS = [...NAV_HINTS, ...FUNCS.filter((f) => f[0] !== 'TICKER').map((f) => [f[3], f[2]])];
@@ -233,11 +237,11 @@ function App() {
   const err = (m) => setStatus({ msg: m, err: true, id: Date.now() });
 
   useEffect(() => lsSet(KEYS.watch, myList), [myList]);
-  useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab, active }), [gpOpt, secTab, active]);
+  useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab, active, page: hashFor(nav) }), [gpOpt, secTab, active, screen, mktTab, macroTab, etfTab, comp]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!status) return; const id = setTimeout(() => setStatus(null), status.err ? 9000 : 5000); return () => clearTimeout(id); }, [status]);
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
-  // opened from a shared link: go there once the page is up
-  useEffect(() => { const c = commandForHash(START_HASH); if (c) setTimeout(() => runRef.current(c), 0); }, []);
+  // opened from a shared link, or reopening where you left off: go there once the page is up
+  useEffect(() => { const c = commandForHash(START_HASH) || (!START_HASH && commandForHash(START_PAGE)); if (c) setTimeout(() => runRef.current(c), 0); }, []);
   // refresh the ETF ranking (ETFS screen, theme lookups) without holding up startup
   useEffect(() => { loadETFAssets().then((ok) => ok && setTick((t) => t + 1)); }, []);
   // today's S&P 500 movers for the watchlist, refreshed every 30 seconds
@@ -597,7 +601,7 @@ function Help({ go }) {
       <h3>KEYBOARD</h3>
       <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
-      <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. The terminal reopens on the security you last viewed (on a first visit, the largest company in the S&P 500). Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
+      <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. The terminal reopens where you left off, on the same screen, tab and security (on a first visit, the largest company in the S&P 500). Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
       <p>{isLive()
         ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings, insider trades and earnings dates from SEC EDGAR; release dates from the Federal Reserve, BLS and BEA calendars; news previews from the publishers\' pages. Quotes on screen refresh every 5 seconds. No keys or accounts.'

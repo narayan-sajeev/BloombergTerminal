@@ -128,8 +128,9 @@ or crypto (`BTC-USD`). Everything else is four equal buttons in the top bar (Com
 
 The watchlist sits top left, news bottom left, and the workspace takes the rest of the screen.
 
-The terminal opens on the security you were last looking at (saved in your browser); on a first
-visit, on the largest company in the S&P 500. A shared link opens its own screen instead.
+The terminal reopens where you left off: the same screen and tab (Macro › Overview, Markets ›
+Indices, a comparison…) and the same security on the ticker button, saved in your browser. On a first
+visit it opens on the largest company in the S&P 500. A shared link opens its own screen instead.
 
 Every screen has its own link, so you can bookmark it or send it: the address bar always shows it
 (`#AAPL/GP` is Apple's chart, `#MKTS/MOST` the movers, `#MACRO/ECO` the economy, `#COMP/VOO,QQQ` a
