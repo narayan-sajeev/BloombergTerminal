@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  S, isLive, api, cachedApi, preloadQuotes, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, loadUniverse, loadCurve,
+  S, isLive, api, cachedApi, preloadQuotes, ensure, ensureAll, getBars, getMeta, quote, dps, pollQuotes, loadMarketHours, loadUniverse, loadCurve,
   topHoldings, peersOf,
 } from './lib/data.js';
 import { parse, FUNCS, SCREENS, SEC_TABS, MKT_TABS, MACRO_TABS, SEC_CODE, MKT_CODE, MACRO_CODE, NAV_HINTS, secTabsFor, isSym } from './lib/commands.js';
@@ -72,6 +72,14 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const HINTS = [...NAV_HINTS, ...FUNCS.filter((f) => f[0] !== 'TICKER').map((f) => [f[3], f[2]])];
 const MKT_SYMS = { INDICES: 'WEI', OVERVIEW: 'MOVW', CURRENCIES: 'WCRS', COMMODITIES: 'CMDTY', CRYPTO: 'CRYPTO' };
 
+
+/** Tooltip for the NYSE badge: today's real hours from Yahoo when known, else the standard hours. */
+function sessionTitle(s) {
+  if (!s.known) return 'Regular NYSE session, 9:30–16:00 ET (holidays not known yet)';
+  const hm = (sec) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(sec * 1000));
+  if (s.next) return `Closed · next regular session opens ${hm(s.next)} ET (Yahoo Finance)`;
+  return `Regular session today: ${s.len === 390 ? '9:30–16:00 ET' : `early close, ${Math.floor(s.len / 60)}h ${String(s.len % 60).padStart(2, '0')}m session`} (Yahoo Finance)`;
+}
 function Clocks() {
   const [now, setNow] = useState(new Date());
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
@@ -79,7 +87,7 @@ function Clocks() {
   const s = sessionInfo(now);
   return (
     <div className="clocks">
-      <span className={'mkt ' + (s.open ? 'pos' : 'neg')} title="Regular NYSE session, 9:30–16:00 ET (exchange holidays not modelled)">{s.open ? 'NYSE OPEN' : 'NYSE CLOSED'}</span>
+      <span className={'mkt ' + (s.open ? 'pos' : 'neg')} title={sessionTitle(s)}>{s.open ? 'NYSE OPEN' : 'NYSE CLOSED'}</span>
       {[['NY', 'America/New_York'], ['LDN', 'Europe/London'], ['TYO', 'Asia/Tokyo']].map(([k, tz]) => <span key={k} className="clk"><b>{k}</b>{f(tz)}</span>)}
     </div>
   );
@@ -644,6 +652,8 @@ function Offline({ reason }) {
   // so they're usually ready the moment the page appears
   const wq = preloadQuotes([...new Set([...savedWatch(), ...WATCH.flatMap((g) => g.syms)])]);
   cachedApi('/api/movers', 30e3, 120000).catch(() => {});
+  loadMarketHours();
+  setInterval(loadMarketHours, 600e3);
   let bad = await ensureAll(want);
   await Promise.race([wq, new Promise((r) => setTimeout(r, 1500))]);
   // the security you last viewed no longer loads (delisted, renamed): open on the default instead

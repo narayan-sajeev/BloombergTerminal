@@ -51,14 +51,35 @@ export const nyDate = (d = new Date()) => {
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 };
 
-/** Regular NYSE session state (holidays are not modelled). */
+/**
+ * Today's real regular session from the server (Yahoo's trading period for the U.S. market:
+ * start/end as Unix seconds), so exchange holidays and early closes are right. Set by data.js.
+ */
+let MARKET = null;
+export const setMarketHours = (m) => { MARKET = m && m.start && m.end ? m : null; };
+
+/**
+ * Regular U.S. session state: open, whether today has a bar yet, minutes elapsed and the session's
+ * length (390 normally, 210 on half days). Uses Yahoo's trading period when it's loaded and current;
+ * otherwise falls back to weekdays 9:30–16:00 ET (no holidays).
+ */
 export function sessionInfo(d = new Date()) {
+  const now = d.getTime() / 1000;
+  if (MARKET && Math.abs(now - MARKET.start) < 4 * 86400) {
+    const { start, end } = MARKET, len = Math.round((end - start) / 60);
+    const today = nyParts(d), sday = nyParts(new Date(start * 1000));
+    const sameDay = today.y === sday.y && today.m === sday.m && today.d === sday.d;
+    if (now >= start && now < end) return { open: true, todayBar: true, elapsed: Math.round((now - start) / 60), len, known: true };
+    // after today's session: today has a full bar; before it (or a holiday, when the period is the next session): no bar yet
+    if (sameDay && now >= end) return { open: false, todayBar: true, elapsed: len, len, known: true };
+    return { open: false, todayBar: false, elapsed: len, len, known: true, next: start };
+  }
   const p = nyParts(d);
   const weekday = p.wd !== 'Sat' && p.wd !== 'Sun';
   const t = p.h * 60 + p.mi;
-  if (!weekday || t < 570) return { open: false, todayBar: false, elapsed: 390 };
-  if (t >= 960) return { open: false, todayBar: true, elapsed: 390 };
-  return { open: true, todayBar: true, elapsed: t - 570 };
+  if (!weekday || t < 570) return { open: false, todayBar: false, elapsed: 390, len: 390 };
+  if (t >= 960) return { open: false, todayBar: true, elapsed: 390, len: 390 };
+  return { open: true, todayBar: true, elapsed: t - 570, len: 390 };
 }
 
 /** NY clock time for a timestamp; adds the date when it isn't today. */

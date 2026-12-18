@@ -245,6 +245,12 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
   quarter), D = ex-dividend date, S = split. The earnings reaction is the next session's close vs the
   prior close for releases after the close, otherwise that day's. Dividend yield at the time = that
   payment × payments in the previous year / the prior close.
+- **Market hours:** the NYSE OPEN/CLOSED badge, the intraday session and Movers' unusual-volume
+  scaling use today's actual session from Yahoo, so exchange holidays and early closes (Christmas Eve,
+  the day after Thanksgiving) are right without a holiday list; hover the badge for today's hours.
+- **Currencies:** values are shown in each listing's own currency and never converted. In Compare, a
+  non-U.S. listing's price and size carry its currency (¥41.0T, £, €…), and sizes in different
+  currencies aren't ranked against each other.
 - **Stock splits:** everything is on today's share count. Yahoo's prices, volumes, dividends and
   consensus targets come split-adjusted. SEC filings don't: EPS and share counts (and so P/E, market cap
   and the statements) and insider trades are adjusted for any split dated after the filing they came

@@ -387,13 +387,19 @@ export function COMPView({ syms, tab0, note, onPick, tick, onChange }) {
   return <div className="fill">{head}{body}{st.data.errs.length > 0 && <Note><span className="neg">{st.data.errs.join(' · ')}</span></Note>}</div>;
 }
 
+/** Currency prefix for money values: $ for U.S. dollars, the symbol or code otherwise (London prices are in pence, GBp). */
+const CCY = { USD: '$', EUR: '€', GBP: '£', GBp: 'GBp ', JPY: '¥', CNY: 'CN¥', HKD: 'HK$', CAD: 'C$', AUD: 'A$', CHF: 'CHF ', INR: '₹', KRW: '₩' };
+const ccyPre = (c) => CCY[c] || (c ? c + ' ' : '$');
+
 function CompSummary({ syms, D }) {
   const facts = syms.map((s) => {
     const m = getMeta(s), f = fundFacts(s), p = getProfile(s), fund = p && p.fund;
     return { s, type: m.type, cat: fund ? fund.category : (ETF_INFO[s] || {}).what || (p && p.about && p.about.sector) || m.type, first: D.ser[s][0].t,
-      size: m.type === 'ETF' ? f.aum : (p && p.stats && p.stats.mcap) || (S.qx[s] && S.qx[s].marketCap), er: m.type === 'ETF' ? f.er : null, yld: f.yld, px: quote(s).last };
+      size: m.type === 'ETF' ? f.aum : (p && p.stats && p.stats.mcap) || (S.qx[s] && S.qx[s].marketCap), er: m.type === 'ETF' ? f.er : null, yld: f.yld, px: quote(s).last,
+      ccy: m.ccy || 'USD' };
   });
-  const Row = ({ label, vals, fmt, dir, tip }) => { const bi = bestIdx(vals, dir); return <tr title={tip}><td className="l">{label}</td>{vals.map((v, i) => <td key={i} className={(i === bi ? 'amb b ' : '') + (dir && fmt === pct1 ? cls(v) : '')}>{fmt(v)}</td>)}</tr>; };
+  const mixedCcy = new Set(facts.map((f) => f.ccy)).size > 1;
+  const Row = ({ label, vals, fmt, dir, tip }) => { const bi = bestIdx(vals, dir); return <tr title={tip}><td className="l">{label}</td>{vals.map((v, i) => <td key={i} className={(i === bi ? 'amb b ' : '') + (dir && fmt === pct1 ? cls(v) : '')}>{fmt(v, i)}</td>)}</tr>; };
   const corr = syms.map((a) => syms.map((b) => { const ma = new Map(D.mWin(a).map((x) => [x.m, x.r])), mb = D.mWin(b).filter((x) => ma.has(x.m)); return mb.length > 6 ? pearson(mb.map((x) => ma.get(x.m)), mb.map((x) => x.r)) : null; }));
   return (
     <div className="cmpg" style={cmpCols(syms.length)}>
@@ -403,10 +409,11 @@ function CompSummary({ syms, D }) {
           <tr><td className="l">Type</td>{facts.map((f) => <td key={f.s}>{f.type}</td>)}</tr>
           <tr><td className="l">Category</td>{facts.map((f) => <td key={f.s} className="ell" style={{ maxWidth: 120 }} title={f.cat}>{f.cat}</td>)}</tr>
           <Row label="Inception / first data" vals={facts.map((f) => f.first)} fmt={(v) => dateLabel(v)} />
-          <Row label="AUM / market cap" vals={facts.map((f) => f.size)} fmt={(v) => (v ? '$' + fbig(v, 1) : '—')} dir={1} />
+          {/* each listing's own currency, not converted; sizes in different currencies aren't ranked against each other */}
+          <Row label="AUM / market cap" vals={facts.map((f) => f.size)} fmt={(v, i) => (v ? ccyPre(facts[i].ccy) + fbig(v, 1) : '—')} dir={mixedCcy ? null : 1} />
           <Row label="Expense ratio" vals={facts.map((f) => f.er)} fmt={(v) => (v == null ? '—' : (v * 100).toFixed(2) + '%')} dir={-1} />
           <Row label="Yield (TTM)" vals={facts.map((f) => f.yld)} fmt={(v) => frac(v, 2)} dir={1} />
-          <Row label="Price" vals={facts.map((f) => f.px)} fmt={(v) => fx(v)} />
+          <Row label="Price" vals={facts.map((f) => f.px)} fmt={(v, i) => (facts[i].ccy !== 'USD' && v != null ? ccyPre(facts[i].ccy) : '') + fx(v)} />
           <tr><td className="l">Cost of $10K / year</td>{facts.map((f) => <td key={f.s}>{f.er == null ? '—' : '$' + (f.er * 1e4).toFixed(0)}</td>)}</tr>
         </tbody></table></div>
         <div className="kvh">TRAILING TOTAL RETURNS <span className="mut">(3Y+ annualized)</span></div>
@@ -424,7 +431,7 @@ function CompSummary({ syms, D }) {
           {syms.map((a, i) => <tr key={a}><td className="l amb">{a}</td>{syms.map((b, j) => <td key={b} style={{ background: i === j ? '#111' : heat(corr[i][j] == null ? NaN : corr[i][j]) }}>{corr[i][j] == null ? '—' : corr[i][j].toFixed(2)}</td>)}</tr>)}
         </tbody></table></div>
       </div>
-      <Note>Amber marks the best value in each row. Statistics use month-end total returns (dividends reinvested) over the window shown; Sharpe and Sortino use the current 3-month T-bill yield. Up/down capture: the fund's return in months when {BENCH} rose / fell, relative to {BENCH} (below 100% on the way down is good).</Note>
+      <Note>{mixedCcy ? `Prices and sizes are in each listing's own currency (${[...new Set(facts.map((f) => f.ccy))].join(', ')}), not converted, so sizes aren't ranked against each other. ` : ''}Amber marks the best value in each row. Statistics use month-end total returns (dividends reinvested) over the window shown; Sharpe and Sortino use the current 3-month T-bill yield. Up/down capture: the fund's return in months when {BENCH} rose / fell, relative to {BENCH} (below 100% on the way down is good).</Note>
     </div>
   );
 }

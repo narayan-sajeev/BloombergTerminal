@@ -103,3 +103,21 @@ test('risk stats never assume a risk-free rate: unknown rate leaves the rate-bas
   assert.equal(unknown.sharpe, null); assert.equal(unknown.sortino, null); assert.equal(unknown.downDev, null); assert.equal(unknown.alpha, null);
   assert.ok(Number.isFinite(unknown.vol) && Number.isFinite(unknown.ann)); // rate-free stats still computed
 });
+
+test('market session uses Yahoo\'s real hours: holidays closed, half days shorter', async () => {
+  const { sessionInfo, setMarketHours } = await import('../src/lib/format.js');
+  const at = (iso) => new Date(iso);
+  // Christmas Eve 2026, early close 13:00 ET (14:30-18:00 UTC)
+  setMarketHours({ start: Date.parse('2026-12-24T14:30:00Z') / 1000, end: Date.parse('2026-12-24T18:00:00Z') / 1000 });
+  let s = sessionInfo(at('2026-12-24T16:00:00Z'));
+  assert.equal(s.open, true); assert.equal(s.len, 210); assert.equal(s.elapsed, 90);
+  s = sessionInfo(at('2026-12-24T19:00:00Z')); // 2 pm ET, after the early close
+  assert.equal(s.open, false); assert.equal(s.todayBar, true);
+  // Christmas Day: Yahoo's current period is the next session (Dec 28), so the market reads closed
+  setMarketHours({ start: Date.parse('2026-12-28T14:30:00Z') / 1000, end: Date.parse('2026-12-28T21:00:00Z') / 1000 });
+  s = sessionInfo(at('2026-12-25T16:00:00Z'));
+  assert.equal(s.open, false); assert.equal(s.todayBar, false); assert.ok(s.next);
+  setMarketHours(null);
+  s = sessionInfo(at('2026-12-25T16:00:00Z')); // no data: the weekday rule (wrongly open on a holiday, as before)
+  assert.equal(s.len, 390);
+});

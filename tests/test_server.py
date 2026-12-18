@@ -261,6 +261,18 @@ class SplitAdjustment(unittest.TestCase):
         self.assertAlmostEqual(raw[("2025-01-01", "2025-12-31")], 20.0)  # without split records: as reported
 
 
+class MarketHours(unittest.TestCase):
+    def test_reads_yahoo_trading_period(self):
+        orig = (ts.yahoo_chart, ts.CACHE)
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        ts.yahoo_chart = lambda sym, rng, iv: {"meta": {"currentTradingPeriod": {"regular": {"start": 1798122600, "end": 1798135200, "timezone": "EST"}}}}
+        try:
+            m = ts.market_hours()
+            self.assertEqual((m["end"] - m["start"]) / 60, 210)  # a half-day session
+        finally:
+            ts.yahoo_chart, ts.CACHE = orig
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

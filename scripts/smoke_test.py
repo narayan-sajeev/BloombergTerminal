@@ -96,6 +96,8 @@ if news and news["items"]:
 
 check("release calendar (Fed, BLS, BEA)", "/api/calendar",
       lambda j: (need(len(j["events"]) > 0, "no events"), f"{len(j['events'])} events: " + ", ".join(f"{k} {sum(1 for e in j['events'] if e['kind'] == k)}" for k in ("FOMC", "CPI", "JOBS", "PCE", "GDP")) + (f" · unreadable: {', '.join(j['errors'])}" if j.get("errors") else ""))[1])
+check("market hours today (holidays, early closes)", "/api/market",
+      lambda j: (need(j["end"] > j["start"], "bad period"), f"{time.strftime('%a %d %b %H:%M', time.localtime(j['start']))}, {(j['end'] - j['start']) // 60} min session")[1])
 check("Treasury curve", "/api/curve", lambda j: (need(len(j["rows"]) > 100, "short curve history"), f"{len(j['rows'])} days, latest {j['dates'][-1]}")[1])
 # the same 14 series the Economy tab asks for, so this measures what the page actually gets
 ECO_IDS = "DFF,T10Y2Y,DFII10,T10YIE,CPIAUCSL,CPILFESL,PCEPILFE,UNRATE,PAYEMS,ICSA,A191RL1Q225SBEA,INDPRO,RSAFS,UMCSENT"

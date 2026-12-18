@@ -68,7 +68,8 @@ function MoverTable({ title, tip, rows, onPick, mine, metric }) {
 export function MOVView({ onPick, mine = new Set() }) {
   const { live, data, err } = useSP500(30000);
   const [n, setN] = useState(10);
-  const ses = sessionInfo(), frac = Math.max(ses.elapsed, 15) / 390;
+  // share of today's session that has passed (a half day is 210 minutes, not 390)
+  const ses = sessionInfo(), frac = Math.max(ses.elapsed, 15) / (ses.len || 390);
   const rows = useMemo(() => (data ? data.rows.filter((r) => r.px > 0).map((r) => ({ ...r, dv: r.vol > 0 ? r.vol * r.px : 0, rv: rvolOf(r, frac) })) : []), [data, frac]);
   const lists = useMemo(() => LISTS.map(([k, tip, sort, ok]) => [k, tip, rows.filter(ok).sort(sort).slice(0, n)]), [rows, n]);
   const up = rows.filter((r) => r.chg > 0).length, dn = rows.filter((r) => r.chg < 0).length;

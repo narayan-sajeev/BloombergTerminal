@@ -3,6 +3,7 @@
 // as unavailable. Without the server the terminal shows an offline screen instead (main.jsx).
 import { std, mean, pearson } from './analytics.js';
 import { REF, BENCH, TFS, ETF_INFO, MONITORS } from './universe.js';
+import { setMarketHours } from './format.js';
 
 export const API_BASE = typeof location !== 'undefined' && location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8765';
 
@@ -242,6 +243,12 @@ export async function pollQuotes(list) {
     }
   }
   S.lastPoll = new Date();
+}
+
+// ---------------------------------------------------------------- market hours
+/** Today's real U.S. session (holidays and early closes included); refreshed every 10 minutes. */
+export async function loadMarketHours() {
+  try { setMarketHours(await api('/api/market', 20000)); } catch { /* falls back to the weekday rule */ }
 }
 
 // ---------------------------------------------------------------- rates

@@ -575,6 +575,20 @@ def news(s):
     return CACHE.get(("news", s), 300, load, disk=False)
 
 
+# --------------------------------------------------------------------------- market hours
+# Today's actual U.S. regular session from Yahoo (SPY's current trading period), so holidays, early
+# closes and unscheduled closures are right without a hand-kept holiday list.
+def market_hours():
+    def load():
+        res = yahoo_chart("SPY", "1d", "5m")
+        reg = (((res.get("meta") or {}).get("currentTradingPeriod") or {}).get("regular")) or {}
+        start, end = reg.get("start"), reg.get("end")
+        if not (isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start):
+            raise Upstream("Yahoo gave no trading period")
+        return {"start": int(start), "end": int(end), "tz": reg.get("timezone"), "source": "Yahoo Finance (SPY's current trading period)"}
+    return CACHE.get(("market",), 600, load, disk=False)
+
+
 # --------------------------------------------------------------------------- economic release calendar
 # Read live from the agencies' own schedule pages, so the dates never need updating by hand:
 # the Fed's FOMC calendar, BLS's schedules for CPI and the jobs report, and BEA's for GDP and PCE. If a page can't
@@ -2687,6 +2701,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/news": lambda: news(need(",".join(sym_list("s", 6)), "missing symbol")),
                 "/api/universe": universe,
                 "/api/curve": curve,
+                "/api/market": market_hours,
                 "/api/calendar": calendar,
                 "/api/fred": lambda: fred([i for i in (qs.get("ids") or "").split(",") if re.match(r"^[A-Z0-9]{2,30}$", i)][:20]),
                 "/api/fin": lambda: fin(sym()),
