@@ -41,7 +41,7 @@ export function ANRView({ sym, tick }) {
     if (a.tgtHigh) series.push({ name: 'HIGH ' + fx(a.tgtHigh, dp), color: C.up, v: line(a.tgtHigh), dash: [4, 3] });
     if (a.tgtMean) series.push({ name: 'MEAN ' + fx(a.tgtMean, dp), color: C.amber, v: line(a.tgtMean), width: 1.6 });
     if (a.tgtLow) series.push({ name: 'LOW ' + fx(a.tgtLow, dp), color: C.dn, v: line(a.tgtLow), dash: [4, 3] });
-    drawLines(ctx, W, H, hv, { x, yFmt: (v) => fx(v, dp), series, vline: n - 1 });
+    drawLines(ctx, W, H, hv, { x, yFmt: (v) => fx(v, dp), series, vline: n - 1, measureWithin: 0 }); // measure the price only, up to today
   }, [a, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   if (g) return g;
   const cur = a.trend.find((t) => t.period === '0m') || a.trend[0], tot = cur ? cur.sb + cur.b + cur.h + cur.s + cur.ss : 0;

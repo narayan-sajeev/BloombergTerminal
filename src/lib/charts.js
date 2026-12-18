@@ -378,7 +378,16 @@ export function drawLines(ctx, W, H, hv, cfg0) {
   if (dr) {
     // click and drag: change in every series between two points (percent for levels, difference for
     // series drawn around zero such as returns or spreads)
-    const i0 = near(dr[0]), i1 = near(dr[1]), yF0 = cfg0.yFmt || ((v) => fx(v, 2));
+    // measureWithin: k keeps the range on the points where series k has data (e.g. the price history,
+    // not the analyst-target lines drawn past today), so dragging into the future stops at the last real price
+    let lo = 0, hi = n - 1;
+    if (cfg0.measureWithin != null && cfg0.series[cfg0.measureWithin]) {
+      const v = cfg0.series[cfg0.measureWithin].v, ok = (k) => v[k] != null && Number.isFinite(v[k]);
+      while (lo < n - 1 && !ok(lo)) lo++;
+      while (hi > 0 && !ok(hi)) hi--;
+    }
+    const clampI = (k) => Math.max(lo, Math.min(hi, k));
+    const i0 = clampI(near(dr[0])), i1 = clampI(near(dr[1])), yF0 = cfg0.yFmt || ((v) => fx(v, 2));
     const mode = cfg0.measure || (cfg0.zero ? 'diff' : 'pct'), lab = (i) => (cfg.hoverX ? cfg.hoverX(i) : nx ? String(cfg.x[i]) : String(cfg.x[i]).slice(0, 10));
     const rows = cfg0.series.map((s, k) => {
       const a = s.v[i0], b = s.v[i1];
@@ -388,6 +397,7 @@ export function drawLines(ctx, W, H, hv, cfg0) {
       const ann = r != null && !nx ? annText(r, cfg.x[i0], cfg.x[i1]).trim() : '';
       return { k, up, name: s.name, col: s.color, a, b, chg, ann };
     }).filter(Boolean);
+    if (i0 === i1 || !rows.length) return; // nothing measurable (e.g. the whole drag is past the last price)
     const one = rows.length === 1 ? rows[0] : null, acc = one ? (one.up ? C.up : C.dn) : C.amber;
     const xa = xs[i0], xb = xs[i1];
     dimOutside(ctx, xa, xb, padL + 1, padT + 1, pw - 1, ph - 1);
