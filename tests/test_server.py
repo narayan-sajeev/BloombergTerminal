@@ -241,6 +241,26 @@ class Warmup(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class SplitAdjustment(unittest.TestCase):
+    def test_split_factor(self):
+        sp = [{"t": "2026-11-20", "num": 10, "den": 1}, {"t": "2020-01-01", "num": 1, "den": 2}]
+        self.assertEqual(ts.split_factor(sp, "2026-10-30"), 10)
+        self.assertEqual(ts.split_factor(sp, "2026-12-01"), 1)
+        self.assertEqual(ts.split_factor(sp, "2019-06-01"), 5)  # 10-for-1, then a 1-for-2 reverse split
+
+    def test_eps_and_shares_adjusted_by_filing_date(self):
+        # FY2025 EPS was filed before a 10-for-1 split; FY2026 in a filing after it (already restated)
+        facts = {"us-gaap": {"EarningsPerShareDiluted": {"units": {"USD/shares": [
+            {"start": "2025-01-01", "end": "2025-12-31", "val": 20.0, "form": "10-K", "filed": "2026-02-10"},
+            {"start": "2026-01-01", "end": "2026-12-31", "val": 2.5, "form": "10-K", "filed": "2027-02-10"}]}}}}
+        sp = [{"t": "2026-11-20", "num": 10, "den": 1}]
+        eps = ts.collect(facts, ["EarningsPerShareDiluted"], ("USD/shares",), True, sp)
+        self.assertAlmostEqual(eps[("2025-01-01", "2025-12-31")], 2.0)   # 20 / 10
+        self.assertAlmostEqual(eps[("2026-01-01", "2026-12-31")], 2.5)   # filed after the split: unchanged
+        raw = ts.collect(facts, ["EarningsPerShareDiluted"], ("USD/shares",), True)
+        self.assertAlmostEqual(raw[("2025-01-01", "2025-12-31")], 20.0)  # without split records: as reported
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

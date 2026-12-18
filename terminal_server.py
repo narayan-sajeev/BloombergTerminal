@@ -1506,12 +1506,26 @@ INSTANT = {"cash", "recv", "inv", "tca", "ppe", "gw", "ta", "cl", "ltd", "tl", "
 TTM_KEYS = ("rev", "gp", "opi", "ni", "eps", "da", "cfo", "capex", "div", "buy", "sbc")
 
 
-def collect(facts, tags, units, flow):
+def split_factor(splits, after):
+    """Product of the split ratios dated after `after` (a YYYY-MM-DD date): 10 for one 10-for-1
+    split, 0.1 for a 1-for-10 reverse split, 1 when there were none."""
+    f = 1.0
+    for x in splits or []:
+        if x.get("num") and x.get("den") and str(x.get("t", "")) > str(after or "")[:10]:
+            f *= x["num"] / x["den"]
+    return f
+
+
+def collect(facts, tags, units, flow, splits=None):
     """Merge one concept across candidate XBRL tags.
 
     Flows are keyed (start, end), instants by end. An earlier tag in the list wins for a
     period; later tags only fill periods it lacks. Within a tag, the latest filing wins
     (so restatements replace original values).
+
+    With `splits`, per-share values (EPS) and share counts are put on today's share count: a
+    filing made after a split already restates them (accounting rules require it), so each
+    value is adjusted only for the splits dated after the filing it came from.
     """
     out = {}
     for rank, tag in enumerate(tags):
@@ -1528,6 +1542,9 @@ def collect(facts, tags, units, flow):
                 cur, filed = out.get(key), e.get("filed", "")
                 if cur is None or rank < cur[2] or (rank == cur[2] and filed > cur[1]):
                     out[key] = (e["val"], filed, rank)
+    if splits and units in (("USD/shares",), ("shares",)):
+        per_share = units == ("USD/shares",)
+        return {k: (v / split_factor(splits, f) if per_share else v * split_factor(splits, f)) for k, (v, f, _) in out.items()}
     return {k: v[0] for k, v in out.items()}
 
 
@@ -1582,8 +1599,8 @@ def latest_instant(series):
     return series[end], end
 
 
-def build_fin(facts, sub, sym, years=5):
-    S = {k: collect(facts, tags, UNITS.get(k, ("USD",)), k not in INSTANT) for k, tags in TAGS.items()}
+def build_fin(facts, sub, sym, years=5, splits=None):
+    S = {k: collect(facts, tags, UNITS.get(k, ("USD",)), k not in INSTANT, splits) for k, tags in TAGS.items()}
     raw = sorted(set(annual(S["rev"])) | set(annual(S["ni"])) | set(annual(S["cfo"])))
     ends = []
     for e in raw:
@@ -1643,6 +1660,7 @@ def build_fin(facts, sub, sym, years=5):
     if so:
         best = max(so, key=lambda e: (e.get("end", ""), e.get("filed", "")))
         shares_out = sum(e["val"] for e in so if e.get("end") == best.get("end") and e.get("accn") == best.get("accn"))
+        shares_out *= split_factor(splits, best.get("filed"))  # a split since that filing
     rec = (sub.get("filings") or {}).get("recent") or {}
     as_of = next((d for f, d in zip(rec.get("form", []), rec.get("filingDate", [])) if f in ANNUAL_FORMS | QUARTER_FORMS), None)
     addr = (sub.get("addresses") or {}).get("business") or {}
@@ -1665,11 +1683,16 @@ def fin(sym):
             sub = sec_submissions(cik)
         except (Upstream, NotFound):
             sub = {}
-        out = build_fin(facts, sub, sym)
+        try:  # Yahoo's split records, to put pre-split EPS and share counts on today's share count
+            splits = (history(sym).get("events") or {}).get("split") or []
+        except (Upstream, NotFound):
+            splits = []
+        out = build_fin(facts, sub, sym, splits=splits)
+        out["splits"] = [x for x in splits if x.get("t", "") > (out["ends"][0] if out["ends"] else "")]
         out["profile"]["cik"] = cik
         log(f"fin {sym}: CIK {cik}, FY {out['ends'][0]}..{out['ends'][-1]}, TTM to {out['ttm']['asOf']}")
         return out
-    return CACHE.get(("fin", sym), 12 * 3600, load)
+    return CACHE.get(("fin2", sym), 12 * 3600, load)  # fin2: split-adjusted per-share values
 
 
 def _doc_url(cik, accn, doc):
@@ -1739,6 +1762,10 @@ def insiders(sym, limit=25):
             raw_doc = doc.split("/", 1)[1] if doc.startswith("xsl") and "/" in doc else doc
             data = CACHE.get(("form4", accn), 30 * 86400, lambda: http_get(_doc_url(cik, accn, raw_doc), sec_headers()).decode("utf-8", "replace"))
             return parse_form4(data.encode("utf-8"))
+        try:  # Yahoo's split records, to put older trades on today's share count
+            splits = (history(sym).get("events") or {}).get("split") or []
+        except (Upstream, NotFound):
+            splits = []
         # the filings are independent: fetch them five at a time instead of one after another
         futs = [(fdate, accn, SECPOOL.submit(one, accn, doc)) for fdate, accn, doc in picks]
         rows = []
@@ -1749,10 +1776,14 @@ def insiders(sym, limit=25):
                 log(f"form 4 {accn}: {e}")
                 continue
             for t in txs:
+                sf = split_factor(splits, fdate)
+                if sf != 1:  # a split since the filing: show the trade on today's share count
+                    t = {**t, "shares": t["shares"] * sf if t["shares"] else t["shares"], "price": t["price"] / sf if t["price"] else t["price"],
+                         "after": t["after"] * sf if t["after"] else t["after"], "adj": sf}
                 rows.append({**t, "owner": owner, "role": role, "filed": fdate,
                              "url": f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}/{accn}-index.htm"})
         return {"sym": sym, "cik": cik, "rows": rows, "source": "SEC EDGAR Form 4 filings"}
-    return CACHE.get(("insiders", sym), 6 * 3600, load)
+    return CACHE.get(("insiders2", sym), 6 * 3600, load)  # insiders2: split-adjusted
 
 
 # --------------------------------------------------------------------------- Yahoo (cookie + crumb)

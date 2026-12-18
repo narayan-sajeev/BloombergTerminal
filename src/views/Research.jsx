@@ -231,7 +231,7 @@ export function INSView({ sym }) {
           ))}</tbody>
         </table></div>
       )}
-      <Note>P = open-market purchase, S = open-market sale. Grants (A), option exercises (M) and tax withholding (F) are routine compensation events and say little about insider views. Source: SEC EDGAR Form 4.</Note>
+      <Note>P = open-market purchase, S = open-market sale. Grants (A), option exercises (M) and tax withholding (F) are routine compensation events and say little about insider views.{all.some((r) => r.adj) ? ' Trades filed before a stock split are shown on today\'s share count (shares × ratio, price ÷ ratio).' : ''} Source: SEC EDGAR Form 4.</Note>
     </div>
   );
 }

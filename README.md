@@ -245,6 +245,11 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
   quarter), D = ex-dividend date, S = split. The earnings reaction is the next session's close vs the
   prior close for releases after the close, otherwise that day's. Dividend yield at the time = that
   payment × payments in the previous year / the prior close.
+- **Stock splits:** everything is on today's share count. Yahoo's prices, volumes, dividends and
+  consensus targets come split-adjusted. SEC filings don't: EPS and share counts (and so P/E, market cap
+  and the statements) and insider trades are adjusted for any split dated after the filing they came
+  from, using Yahoo's split records, as are analysts' historical price targets. Screens that adjust
+  something say so in their note.
 - **Screener:** P/E is trailing 12 months; forward P/E uses analysts' next-12-month EPS; revenue and
   EPS growth compare the latest quarter with the same quarter a year earlier; margins and ROE are
   trailing 12 months; debt/equity is total debt over shareholders' equity from the latest balance sheet

@@ -63,7 +63,7 @@ export function FAView({ sym }) {
           );
         })}</tbody>
       </table></div>
-      <Note>{'As reported in 10-K and 10-Q XBRL data. Small superscripts are year-over-year changes. TTM = last fiscal year + current year-to-date − prior year-to-date. Blank cells: the company does not report that line.'}</Note>
+      <Note>{'As reported in 10-K and 10-Q XBRL data. Small superscripts are year-over-year changes. TTM = last fiscal year + current year-to-date − prior year-to-date. Blank cells: the company does not report that line.' + (f.splits && f.splits.length ? ` EPS and share counts are adjusted to today's share count for the ${f.splits.map((x) => (x.num >= x.den ? `${x.num}-for-${x.den}` : `1-for-${Math.round(x.den / x.num)} reverse`) + ' split on ' + dateLabel(x.t)).join(' and ')}.` : '')}</Note>
     </div>
   );
 }
