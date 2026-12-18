@@ -178,7 +178,8 @@ the header copies the screen's address; CSV export is desktop only.
 - **Financials:** income statement, balance sheet and cash flow for 5 fiscal years plus TTM, with
   growth rates and margins.
 - **Analysts:** consensus rating and how it changed, price targets on a chart (the high, mean and low
-  targets drawn past today; dragging measures the price up to today), every rating change, EPS and
+  targets drawn past today; dragging measures the price up to today), every rating change (targets
+  issued before a stock split are adjusted to today's share count using Yahoo's split records), EPS and
   revenue estimates, revisions and earnings surprises.
 - **Ownership & Filings:** institutional and fund holders, insider ownership, short interest, insider
   trades, and SEC filings with links. Dividends sit at the bottom of Overview (hidden for non-payers).

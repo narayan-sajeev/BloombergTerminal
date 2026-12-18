@@ -25,6 +25,17 @@ function guard(sym, p, what, part) {
 }
 
 // ---------------------------------------------------------------- ANR
+/**
+ * Price targets issued before a stock split are on the old share count (a $2,400 target before a
+ * 10-for-1 split is $240 today). Yahoo's split records give the ratio and date, so each target is
+ * divided by every split that happened after it was issued. Returns a function date -> factor.
+ */
+function splitFactor(sym) {
+  const sp = ((S.events[sym] || {}).split || []).filter((x) => x.num > 0 && x.den > 0);
+  return (date) => sp.filter((x) => x.t > String(date).slice(0, 10)).reduce((f, x) => f * (x.num / x.den), 1);
+}
+const splitText = (x) => (x.num >= x.den ? `${x.num}-for-${x.den}` : `1-for-${Math.round(x.den / x.num)} reverse`);
+
 const ACT = { up: ['UPGRADE', 'pos'], down: ['DOWNGRADE', 'neg'], init: ['INITIATED', 'amb'], main: ['MAINTAINED', 'dim'], reit: ['REITERATED', 'dim'] };
 
 export function ANRView({ sym, tick }) {
@@ -49,7 +60,11 @@ export function ANRView({ sym, tick }) {
   const up = (t) => (t && px ? t / px - 1 : null);
   const seg = [['sb', 'STRONG BUY', '#00CC44'], ['b', 'BUY', '#66E066'], ['h', 'HOLD', '#888'], ['s', 'SELL', '#FF7744'], ['ss', 'STRONG SELL', '#FF2B2B']];
   const pct = a.mean ? ((a.mean - 1) / 4) * 100 : null;
-  EXP.view = () => ({ name: 'ANR_' + sym, header: ['date', 'firm', 'action', 'from', 'to', 'pt_prior', 'pt'], rows: a.actions.map((x) => [x.date, x.firm, x.action, x.from, x.to, x.ptPrior, x.pt]) });
+  // targets adjusted for any split since they were issued (see splitFactor)
+  const fac = splitFactor(sym);
+  const acts = a.actions.map((x) => { const f = fac(x.date); return { ...x, f, ptA: x.pt ? x.pt / f : x.pt, ptPriorA: x.ptPrior ? x.ptPrior / f : x.ptPrior }; });
+  const splitsShown = ((S.events[sym] || {}).split || []).filter((sp) => acts.slice(0, 40).some((x) => x.date < sp.t && (x.pt || x.ptPrior)));
+  EXP.view = () => ({ name: 'ANR_' + sym, header: ['date', 'firm', 'action', 'from', 'to', 'pt_prior', 'pt', 'split_factor'], rows: acts.map((x) => [x.date, x.firm, x.action, x.from, x.to, x.ptPriorA, x.ptA, x.f]) });
   const PERIOD = { '0m': 'THIS MONTH', '-1m': '1 MONTH AGO', '-2m': '2 MONTHS AGO', '-3m': '3 MONTHS AGO' };
   return (
     <div>
@@ -77,11 +92,12 @@ export function ANRView({ sym, tick }) {
       <div className="kvh" style={{ margin: '4px 6px' }}>RATING CHANGES · newest first</div>
       <div className="tsc"><table className="t">
         <thead><tr><th className="l">DATE</th><th className="l">FIRM</th><th className="l">ACTION</th><th className="l">RATING</th><th>PRIOR TARGET</th><th>TARGET</th><th>CHANGE</th><th>vs PRICE</th></tr></thead>
-        <tbody>{a.actions.slice(0, 40).map((x, i) => { const [al, ac] = ACT[x.action] || [String(x.action || '').toUpperCase(), '']; const ch = x.pt && x.ptPrior ? x.pt / x.ptPrior - 1 : null;
+        <tbody>{acts.slice(0, 40).map((x, i) => { const [al, ac] = ACT[x.action] || [String(x.action || '').toUpperCase(), '']; const ch = x.pt && x.ptPrior ? x.pt / x.ptPrior - 1 : null;
+          const adjTip = (v) => (x.f !== 1 && v ? `Split-adjusted; issued as ${fx(v, dp)} before the split` : undefined);
           return <tr key={i}><td className="l">{dateLabel(x.date)}</td><td className="l w">{x.firm}</td><td className={'l ' + ac}>{al}</td><td className="l">{x.from && x.from !== x.to ? <><span className="dim">{x.from}</span> → </> : ''}<b>{x.to}</b></td>
-            <td className="dim">{x.ptPrior ? fx(x.ptPrior, dp) : '—'}</td><td className="w">{x.pt ? fx(x.pt, dp) : '—'}</td><td className={cls(ch)}>{fracSg(ch, 1)}</td><td className={cls(up(x.pt))}>{x.pt ? fracSg(up(x.pt), 0) : '—'}</td></tr>; })}</tbody>
+            <td className="dim" title={adjTip(x.ptPrior)}>{x.ptPriorA ? fx(x.ptPriorA, dp) : '—'}</td><td className="w" title={adjTip(x.pt)}>{x.ptA ? fx(x.ptA, dp) : '—'}</td><td className={cls(ch)}>{fracSg(ch, 1)}</td><td className={cls(up(x.ptA))}>{x.ptA ? fracSg(up(x.ptA), 0) : '—'}</td></tr>; })}</tbody>
       </table></div>
-      <Note>Consensus, targets and rating changes: Yahoo Finance. Targets are typically 12-month views; the chart extends them to the right of today for comparison.</Note>
+      <Note>Consensus, targets and rating changes: Yahoo Finance. Targets are typically 12-month views; the chart extends them to the right of today for comparison.{splitsShown.length ? ` Targets issued before the ${splitsShown.map((sp) => `${splitText(sp)} split on ${dateLabel(sp.t)}`).join(' and ')} are adjusted to today's share count (hover a target for the original).` : ''}</Note>
     </div>
   );
 }
