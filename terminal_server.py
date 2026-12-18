@@ -598,57 +598,114 @@ def parse_bls_schedule(raw, kind, name):
     return out
 
 
-def parse_bea(raw):
-    """BEA's release schedule table: a 'Year 2027' heading, then rows of date, time, type and title
-    ('April 29 8:30 AM News GDP (Advance Estimate), 1st Quarter 2027'). Only GDP and Personal Income
-    and Outlays (the PCE price index) are kept."""
+def parse_bea(raw, default_year=None):
+    """GDP and PCE (Personal Income and Outlays) dates from a BEA release-schedule page. BEA's markup
+    varies between pages ('April 29 8:30 AM', 'April 29 08:30:am', a 'Year 2027' heading or none), so
+    this reads the page as text: each date-and-time is a row, and the row's title is the text up to
+    the next date. The year comes from a 'Year 20xx' heading when there is one, else default_year,
+    and rolls over when the dates run from December into January."""
     text, out = _page_text(raw), []
-    yh = re.search(r"\bYear (20\d\d)\b", text)
-    if not yh:
-        return out
-    year, last_mon = int(yh.group(1)), 0
-    rows = list(re.finditer(_MONTH_RE + r" (\d{1,2}) (\d{1,2}):(\d{2}) ([AP]M) (?:News|Data|Article|Visual)?\s*", text[yh.end():]))
-    body = text[yh.end():]
+    yh = re.search(r"(?<!and )\bYear (20\d\d)\b", text)  # a heading, not "4th Quarter and Year 2026" in a title
+    year = int(yh.group(1)) if yh else default_year
+    body = text[yh.end():] if yh else text
+    mon_re = r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+    rows = list(re.finditer(mon_re + r"\.? (\d{1,2})(?:, (20\d\d))?[^0-9A-Za-z]{1,12}(\d{1,2}):(\d{2})\s*:?\s*([AaPp])\.?\s*[Mm]\.?", body))
+    last_mon = 0
     for k, m in enumerate(rows):
-        title = body[m.end(): rows[k + 1].start() if k + 1 < len(rows) else m.end() + 200].strip(" |")
+        title = body[m.end(): rows[k + 1].start() if k + 1 < len(rows) else m.end() + 300]
+        # the release type comes first; BEA styles its first letter separately ('<span>N</span><span>ews</span>'),
+        # so as text it can read "N ews"
+        title = re.sub(r"^[\s|]*(?:N\s*ews|D\s*ata|A\s*rticle|V\s*isual\s*D\s*ata)?[\s|]*(?:Release Title)?[\s|]*", "", title).strip(" |")
         mon = _MONTHS[m.group(1)[:3].lower()]
-        if mon < last_mon:  # the table runs past December into the next year
+        if m.group(3):
+            year = int(m.group(3))
+        elif not year:
+            continue  # no year anywhere for this row: don't guess
+        elif mon < last_mon:  # the table runs past December into the next year
             year += 1
         last_mon = mon
-        h = int(m.group(3)) % 12 + (12 if m.group(5) == "PM" else 0)
-        when = {"date": dt.date(year, mon, int(m.group(2))).isoformat(), "time": f"{h:02d}:{m.group(4)}"}
-        g = re.match(r"GDP \((Advance|Second|Third)[^)]*\)[^,]*,\s*(?:\d(?:st|nd|rd|th) Quarter)?", title)
-        q = re.search(r"(\d)(?:st|nd|rd|th) Quarter", title)
+        h = int(m.group(4)) % 12 + (12 if m.group(6).lower() == "p" else 0)
+        try:
+            when = {"date": dt.date(year, mon, int(m.group(2))).isoformat(), "time": f"{h:02d}:{m.group(5)}"}
+        except ValueError:
+            continue
+        g = re.match(r"GDP \((Advance|Second|Third)[^)]*\)", title)
+        q = re.search(r"(\d)(?:st|nd|rd|th) Quarter", title[:120])
         if g and q:
             out.append({**when, "kind": "GDP", "name": "GDP", "ref": f"Q{q.group(1)} {g.group(1).lower()}"})
         elif title.startswith("Personal Income and Outlays"):
-            pm = re.search(_MONTH_RE, title[len("Personal Income and Outlays"):])
+            pm = re.search(_MONTH_RE, title[len("Personal Income and Outlays"):][:40])
             out.append({**when, "kind": "PCE", "name": "PCE inflation", "ref": pm.group(1)[:3] if pm else ""})
     return out
+
+
+def _save_unreadable(name, raw):
+    """Keep a copy of a schedule page that couldn't be read, so the parser can be fixed from it."""
+    try:
+        d = HOME / "debug"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(raw, encoding="utf-8")
+        return str(d / name)
+    except OSError:
+        return None
+
+
+def agency_page(url, looks_ok, keep_as=None):
+    """A government schedule page. Some of these sites (like FRED) refuse Python's HTTP client or
+    non-browser clients, so curl is tried next with a few connection types, including one that
+    identifies us with the SEC contact string; a block page that isn't the schedule doesn't count."""
+    errs, first = [], None
+    try:
+        raw = http_get(url, {"Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9"}, timeout=20, tries=1).decode("utf-8", "replace")
+        if looks_ok(raw):
+            return raw
+        first = first or raw
+        errs.append("python: not the schedule page")
+    except (Upstream, NotFound) as e:
+        errs.append(f"python: {e}")
+    variants = [(n, h1, ua) for n, h1, ua in CURL_VARIANTS if ua] + [("HTTP/1.1, contact identity", True, sec_headers()["User-Agent"])] + [(n, h1, ua) for n, h1, ua in CURL_VARIANTS if not ua]
+    for name, http1, ua in variants:
+        try:
+            raw = curl_get(url, {"Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9"}, timeout=20, http1=http1, ua=ua).decode("utf-8", "replace")
+        except Upstream as e:
+            errs.append(f"curl {name}: {e}")
+            continue
+        if looks_ok(raw):
+            return raw
+        first = first or raw
+        errs.append(f"curl {name}: not the schedule page")
+    saved = _save_unreadable(keep_as, first) if keep_as and first else None
+    raise Upstream(("page saved to " + saved + " · " if saved else "") + "; ".join(errs[:3]))
 
 
 def calendar():
     def load():
         events, errors = [], {}
         try:
-            events += parse_fomc(http_get(FOMC_URL, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"))
+            events += parse_fomc(agency_page(FOMC_URL, lambda r: bool(parse_fomc(r))))
         except (Upstream, NotFound) as e:
             errors["FOMC"] = str(e)
         for kind, (url, name) in BLS_SCHEDULES.items():
             try:
-                events += parse_bls_schedule(http_get(url, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"), kind, name)
+                events += parse_bls_schedule(agency_page(url, lambda r, k=kind, n=name: bool(parse_bls_schedule(r, k, n))), kind, name)
             except (Upstream, NotFound) as e:
                 errors[kind] = str(e)
         for url in BEA_SCHEDULES:
+            yr = dt.date.today().year + (1 if url.endswith("next-year") else 0)
             try:
-                events += parse_bea(http_get(url, {"Accept": "text/html"}, timeout=20).decode("utf-8", "replace"))
+                events += parse_bea(agency_page(url, lambda r, y=yr: bool(parse_bea(r, y)), keep_as="bea-" + url.rsplit("/", 1)[-1] + ".html"), yr)
             except (Upstream, NotFound) as e:
                 errors["BEA " + url.rsplit("/", 1)[-1]] = str(e)
+        for k, v in errors.items():
+            log(f"release calendar: {k} schedule unavailable ({v[:260]})")
+        # the Fed's page lists every meeting back to 2021; only the recent past and the future matter
+        since = (dt.date.today() - dt.timedelta(days=7)).isoformat()
+        events = [e for e in events if e["date"] >= since]
         if not events:
             raise Upstream("release schedules unavailable: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
         events = sorted({(e["date"], e["time"], e["kind"]): e for e in events}.values(), key=lambda e: (e["date"], e["time"]))
         return {"events": events, "errors": errors, "source": "Federal Reserve FOMC calendar, BLS and BEA release schedules"}
-    return CACHE.get(("calendar",), 12 * 3600, load)
+    return CACHE.get(("calendar4",), 12 * 3600, load)  # calendar4: BEA's split "N ews" label
 
 
 # --------------------------------------------------------------------------- article excerpts
@@ -1876,7 +1933,8 @@ def _earn_rows(r):
     return out
 
 
-EARN_PAGES_MAX = 12  # older filing pages to read per company (heavy filers like banks have dozens)
+EARN_PAGES_MAX = 40  # older filing pages to read per company at most (heavy filers like banks have dozens)
+EARN_YEARS = 10.5     # ...stopping once the pages read reach back this far (the chart's 10 years)
 
 
 def sec_older_earnings(page):
@@ -1894,12 +1952,15 @@ def earnings_dates(sub):
     f = sub.get("filings") or {}
     rows = _earn_rows(f.get("recent") or {})
     pages = sorted((x for x in f.get("files") or [] if x.get("name")), key=lambda x: x.get("filingTo") or "", reverse=True)
+    cutoff = (dt.date.today() - dt.timedelta(days=int(EARN_YEARS * 365.25))).isoformat()
     for pg in pages[:EARN_PAGES_MAX]:
         try:
             rows += sec_older_earnings(pg["name"])
         except (Upstream, NotFound) as e:
             log(f"earnings: older SEC filings {pg['name']} unavailable ({e})")
             break
+        if (pg.get("filingFrom") or "9999") < cutoff:
+            break  # far enough back
     out, seen = [], set()
     for e in sorted(rows, key=lambda x: x["date"]):
         if e["date"] not in seen:
@@ -1939,7 +2000,7 @@ def earnings(sym):
             src.append("Yahoo Finance EPS history")
         nxt = (est or {}).get("next") or {}
         return {"sym": sym, "events": events, "next": (nxt.get("earnings") or [None])[0], "source": " + ".join(src)}
-    return CACHE.get(("earn", sym), 6 * 3600, load)
+    return CACHE.get(("earn2", sym), 6 * 3600, load)  # earn2: older SEC pages read back 10 years
 
 
 # --------------------------------------------------------------------------- S&P 500 screener

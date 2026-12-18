@@ -102,10 +102,11 @@ check("analyst & ownership profile (AAPL)", "/api/profile?sym=AAPL&kind=EQUITY",
 check("fund profile (VOO)", "/api/profile?sym=VOO&kind=ETF", lambda j: (need(j.get("fund"), "no fund data"), f"{len(j['fund'].get('holdings') or [])} top holdings")[1])
 e = check("earnings dates, heavy filer (GS)", "/api/earnings?sym=GS",
           lambda j: (need(len(j["events"]) >= 8, f"only {len(j['events'])} releases"),
-                     f"{len(j['events'])} releases, {j['events'][0]['date']} → {j['events'][-1]['date']} ({years(j['events'][0]['date'], j['events'][-1]['date']):.1f} years)")[1])
+                     f"{len(j['events'])} releases, {j['events'][0]['date']} → {j['events'][-1]['date']} ({years(j['events'][0]['date'], j['events'][-1]['date']):.1f} years)"
+                     + ("" if years(j['events'][0]['date'], j['events'][-1]['date']) >= 9 else " · under 9 years: older SEC pages not all read"))[1])
 check("S&P 500 movers", "/api/movers", lambda j: (need(len(j["rows"]) >= 400, "fewer than 400 quotes"), f"{len(j['rows'])} quotes, {sum(1 for r in j['rows'] if r.get('earnTs'))} with earnings dates")[1])
 check("screener", "/api/screen", lambda j: f"{len(j['rows'])} rows, fundamentals {j.get('done')}/{j.get('total')}", timeout=180)
-check("crypto & ETF facts (batch)", "/api/qx?syms=BTC-USD,VOO", lambda j: f"{len(j)} symbols" if isinstance(j, dict) else "ok")
+check("crypto & ETF facts (batch)", "/api/qx?syms=BTC-USD,VOO", lambda j: (need(len(j.get("quotes") or {}) == 2, f"got {sorted(j.get('quotes') or {})}"), "both symbols")[1])
 check("weekly long history (VOO, SPY)", "/api/long?syms=VOO,SPY", lambda j: (need(len(j["series"]) == 2, "missing a series"), "both series")[1])
 
 bad = [r for r in results if not r[0]]

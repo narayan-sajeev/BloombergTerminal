@@ -171,6 +171,52 @@ class ReleaseCalendar(unittest.TestCase):
         self.assertEqual([(e["date"], e["kind"], e["ref"]) for e in ev],
                          [("2026-12-23", "GDP", "Q3 third"), ("2026-12-23", "PCE", "Nov"), ("2027-01-28", "GDP", "Q4 advance")])  # trade release skipped, year rolls over
 
+    def test_bea_real_markup(self):
+        # copied from bea.gov/news/schedule (Dec 2026): the type label's first letter is its own span
+        page = """<table><thead><tr><th>Year 2026</th><th>Release</th></tr></thead><tbody>
+      <tr class="scheduled-releases-type-press">
+        <td class="scheduled-date no-wrap"><div class="release-date">December 23</div>
+<small class="text-muted">8:30 AM</small>        </td>
+        <td class="views-field views-field-field-scheduled-releases-type"><div class="icon-letter"><span class="caps">N</span><span class="tail">ews</span></div>        </td>
+        <td class="release-title views-field">GDP (Third Estimate), Industries, Corporate Profits, State GDP, and State Personal Income, 3rd Quarter 2026        </td>
+      </tr>
+      <tr class="scheduled-releases-type-press">
+        <td class="scheduled-date no-wrap"><div class="release-date">December 23</div>
+<small class="text-muted">8:30 AM</small>        </td>
+        <td class="views-field"><div class="icon-letter"><span class="caps">N</span><span class="tail">ews</span></div>        </td>
+        <td class="release-title views-field">Personal Income and Outlays, November 2026        </td>
+      </tr></tbody></table>"""
+        ev = ts.parse_bea(page, 2026)
+        self.assertEqual([(e["date"], e["time"], e["kind"], e["ref"]) for e in ev], [("2026-12-23", "08:30", "GDP", "Q3 third"), ("2026-12-23", "08:30", "PCE", "Nov")])
+
+    def test_bea_other_layouts(self):
+        # the 'Scheduled Date ... Release Title' layout with 08:30:am times and no Year heading
+        page = """<div><span>Scheduled Date</span> December 23 08:30:am <span>Release Title</span> Personal Income and Outlays, November 2026</div>
+          <div><span>Scheduled Date</span> January 28 08:30:am <span>Release Title</span> GDP (Advance Estimate), 4th Quarter and Year 2026</div>"""
+        ev = ts.parse_bea(page, 2026)
+        self.assertEqual([(e["date"], e["kind"], e["ref"]) for e in ev], [("2026-12-23", "PCE", "Nov"), ("2027-01-28", "GDP", "Q4 advance")])
+        self.assertEqual(ts.parse_bea(page), [])  # no year anywhere: nothing guessed
+        # dates written with the year
+        ev = ts.parse_bea("<p>Jan. 28, 2027 8:30 a.m. GDP (Advance Estimate), 4th Quarter 2026</p>")
+        self.assertEqual([(e["date"], e["ref"]) for e in ev], [("2027-01-28", "Q4 advance")])
+
+    def test_agency_page_falls_back_to_curl_and_skips_block_pages(self):
+        calls, orig = [], (ts.http_get, ts.curl_get, ts.sec_headers)
+        def blocked(url, *a, **k):
+            calls.append("python")
+            raise ts.Upstream("HTTP 403")
+        def curl(url, headers=None, timeout=25, http1=False, ua=None):
+            calls.append(ua or "curl")
+            return b"<html>Access Denied</html>" if ua and ua.startswith("Mozilla") else self.BLS.encode()
+        ts.http_get, ts.curl_get, ts.sec_headers = blocked, curl, lambda: {"User-Agent": "Test test@example.com"}
+        try:
+            raw = ts.agency_page("https://www.bls.gov/x", lambda r: bool(ts.parse_bls_schedule(r, "CPI", "CPI")))
+        finally:
+            ts.http_get, ts.curl_get, ts.sec_headers = orig
+        self.assertEqual(len(ts.parse_bls_schedule(raw, "CPI", "CPI")), 3)
+        self.assertEqual(calls[0], "python")
+        self.assertEqual(calls[-1], "Test test@example.com")  # browser-identity block pages were skipped
+
     def test_bls_schedule_table(self):
         ev = ts.parse_bls_schedule(self.BLS, "CPI", "CPI inflation")
         self.assertEqual([(e["date"], e["time"], e["ref"]) for e in ev], [("2027-01-13", "08:30", "Dec"), ("2027-06-10", "08:30", "May"), ("2027-10-14", "08:30", "Sep")])

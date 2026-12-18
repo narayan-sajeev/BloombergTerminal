@@ -27,6 +27,12 @@ import { prefetchScreens, prefetchSecurity } from './lib/prefetch.js';
 import { loadCalendar } from './lib/calendar.js';
 
 const KEYS = { hist: 'mt.history', prefs: 'mt.prefs', watch: 'mt.watch' };
+/**
+ * The security the terminal opens on: the one you were last looking at (saved in this browser), or on
+ * a first visit the largest company in the S&P 500. A shared link (#MSFT/GP…) still wins. Set by boot().
+ */
+let OPEN_SYM = null;
+const lastViewed = () => { const a = lsGet(KEYS.prefs, {}).active; return typeof a === 'string' && isSym(a) ? a : null; };
 
 /**
  * Shareable links: the address bar always reflects what's on screen, e.g. #AAPL/GP (AAPL's chart),
@@ -139,7 +145,7 @@ function MarketsScreen({ tabs, tab: tab0, setTab, load, onPick, tick, mine }) {
 
 // ---------------------------------------------------------------- app
 function App() {
-  const first = topHoldings()[0]?.sym || 'SPY';
+  const first = OPEN_SYM || topHoldings()[0]?.sym || 'SPY';
   const prefs = lsGet(KEYS.prefs, {});
   const [active, setActive] = useState(first);
   const [screen, setScreen] = useState('SEC');
@@ -227,7 +233,7 @@ function App() {
   const err = (m) => setStatus({ msg: m, err: true, id: Date.now() });
 
   useEffect(() => lsSet(KEYS.watch, myList), [myList]);
-  useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab }), [gpOpt, secTab]);
+  useEffect(() => lsSet(KEYS.prefs, { gp: gpOpt, secTab, active }), [gpOpt, secTab, active]);
   useEffect(() => { if (!status) return; const id = setTimeout(() => setStatus(null), status.err ? 9000 : 5000); return () => clearTimeout(id); }, [status]);
   useEffect(() => { if (S.bootWarn) err(S.bootWarn); }, []);
   // opened from a shared link: go there once the page is up
@@ -612,11 +618,17 @@ function Help({ go }) {
   // Startup waits only for what the first screen shows: the opening security and the S&P 500
   // benchmark. The watchlist, Treasury curve and everything else load right after the page is up
   // (see the staged loading effect in App), so the terminal appears in a couple of seconds.
-  const first = topHoldings()[0]?.sym || BENCH;
+  let first = lastViewed() || topHoldings()[0]?.sym || BENCH;
   const want = [...new Set([first, BENCH])];
   if (isLive()) {
     say(`LOADING ${first}…`);
-    const bad = await ensureAll(want);
+    let bad = await ensureAll(want);
+    // the security you last viewed no longer loads (delisted, renamed): open on the default instead
+    const dflt = topHoldings()[0]?.sym || BENCH;
+    if (bad.includes(first) && first !== dflt && !bad.includes(BENCH)) {
+      first = dflt;
+      bad = (await ensureAll([first])).length ? [first] : [];
+    }
     if (bad.length === want.length) {
       S.bootErr = `Yahoo Finance unreachable (${bad.length}/${want.length} symbols failed)`;
       S.mode = 'SIM';
@@ -625,5 +637,6 @@ function Help({ go }) {
       S.miss.clear();
     } else if (bad.length) S.bootWarn = `NO DATA FOR ${bad.join(', ')} (Yahoo Finance)`;
   } else [...new Set([...want, ...savedWatch(), ...WATCH.flatMap((g) => g.syms), ...topHoldings().map((h) => h.sym)])].forEach(getBars);
+  OPEN_SYM = first;
   createRoot(document.getElementById('root')).render(<App />);
 })();

@@ -35,3 +35,9 @@ export function nextFor(seriesId, list = events()) {
 export const whenLabel = (days) => (days <= 0 ? 'TODAY' : days === 1 ? 'TOMORROW' : `IN ${days} DAYS`);
 /** 14:00 -> 2:00 PM. */
 export const time12 = (t) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
+/** A request from elsewhere (an event on Macro › Overview) to open one indicator's full-size chart on
+ *  ECONOMY; the economy view takes it once when it opens. */
+let focus = null;
+export const focusIndicator = (kind) => { focus = (EVENT_SERIES[kind] || [])[0] || null; };
+export const takeFocus = () => { const f = focus; focus = null; return f; };

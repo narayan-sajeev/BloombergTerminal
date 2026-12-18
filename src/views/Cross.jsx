@@ -5,7 +5,7 @@ import { trailingReturns, logReturns, std } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, fbp, cls, MON, dateLabel } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { MONITORS } from '../lib/universe.js';
-import { upcoming, whenLabel, time12 } from '../lib/calendar.js';
+import { upcoming, whenLabel, time12, focusIndicator } from '../lib/calendar.js';
 import { Canvas, Head, Seg, Note, Empty, Loading, Bar, Spark, heat, useAsync } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -157,9 +157,9 @@ function EventsCard({ onTab }) {
       <div className="mo-h click" onClick={() => onTab && onTab('ECONOMY')} title="Open MACRO › ECONOMY">NEXT RELEASES <span>▸</span></div>
       <div className="mo-evs">
         {ev.map((e) => (
-          <div key={e.kind + e.date} className="mo-ev click" onClick={() => onTab && onTab('ECONOMY')}>
+          <div key={e.kind + e.date} className="mo-ev click" title="Open this indicator's full-size chart on ECONOMY" onClick={() => { focusIndicator(e.kind); onTab && onTab('ECONOMY'); }}>
             <span className="mo-what">
-              <b className={e.kind === 'FOMC' ? 'yl' : 'w'}>{EV_NAME[e.kind] || e.name}</b>{evRef(e) && <span className="mut">{evRef(e)}</span>}
+              <b className="w">{EV_NAME[e.kind] || e.name}</b>{evRef(e) && <span className="mut">{evRef(e)}</span>}
               <small><span className="amb">{WD[new Date(e.date + 'T12:00:00Z').getUTCDay()]} {dateLabel(e.date).slice(0, 6)}</span> · {time12(e.time)} ET</small>
             </span>
             <span className={'mo-when ' + (e.days <= 2 ? 'soon' : '')}>{whenLabel(e.days)}</span>

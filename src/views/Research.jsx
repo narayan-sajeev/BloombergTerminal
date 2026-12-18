@@ -5,7 +5,7 @@ import { cagr } from '../lib/analytics.js';
 import { fx, fsg, fpct, fbig, cls, dateLabel, frac } from '../lib/format.js';
 import { drawLines, C } from '../lib/charts.js';
 import { ECO } from '../lib/universe.js';
-import { nextFor, whenLabel, time12, hasCalendar } from '../lib/calendar.js';
+import { nextFor, whenLabel, time12, hasCalendar, takeFocus } from '../lib/calendar.js';
 import { Canvas, Head, Note, Empty, Loading, Seg, Spark, useAsync, usePan, useChartHintSeen } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -102,7 +102,9 @@ function EcoBig({ def, cur, onBack, onStep, prevDef, nextDef }) {
 }
 
 export function ECOView({ tick }) {
-  const live = isLive(), [sel0, setSel] = useState(null), [attempt, setAttempt] = useState(0), [big, setBig] = useState(false);
+  // opened from a release on Macro › Overview: go straight to that indicator's full-size chart
+  const [focus0] = useState(takeFocus);
+  const live = isLive(), [sel0, setSel] = useState(focus0), [attempt, setAttempt] = useState(0), [big, setBig] = useState(!!focus0);
   const st = useAsync(() => (live ? cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 3600e3, 120000) : null), [live, attempt]);
   const series = useMemo(() => {
     if (!st.data) return null;
