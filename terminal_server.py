@@ -185,6 +185,10 @@ class Cache:
         return val
 
     def get(self, key, ttl, loader, disk=True, quiet=False):
+        # the background refresher (refresh_loop) treats anything past 3/4 of its lifetime as due, so
+        # slow data is renewed before it expires; visitors still see the current copy meanwhile
+        if getattr(_REFRESH, "on", False):
+            ttl = ttl * 0.75
         with self.lock:
             hit = self.mem.get(key)
         if hit and time.time() - hit[0] < ttl:
@@ -2615,6 +2619,28 @@ ECO_IDS = ["DFF", "T10Y2Y", "DFII10", "T10YIE", "CPIAUCSL", "CPILFESL", "PCEPILF
            "A191RL1Q225SBEA", "INDPRO", "RSAFS", "UMCSENT"]
 
 
+_REFRESH = threading.local()
+
+
+def refresh_loop():
+    """Every 30 minutes, renew the slow shared data (FRED, the release calendar, the Treasury curve,
+    S&P 500 constituents, ETF assets, the screener) once it's three-quarters through its cache time,
+    so on an always-on server no visitor ever waits for an expired copy to be fetched again."""
+    jobs = [("FRED economic data", lambda: fred(ECO_IDS)), ("release calendar", calendar), ("Treasury curve", curve),
+            ("S&P 500 constituents", universe), ("ETF assets", etf_assets_table), ("screener", screen)]
+    while True:
+        time.sleep(1800)
+        _REFRESH.on = True
+        try:
+            for name, fn in jobs:
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001 - the next round (or a visitor) tries again
+                    log(f"refresh: {name} unavailable ({str(e)[:120]})")
+        finally:
+            _REFRESH.on = False
+
+
 def warm_caches():
     """Start the slow upstream fetches the moment the server starts, before any page asks: measured cold,
     FRED takes 5-25 s, the release calendar 2 s and the screener's fundamentals minutes, while
@@ -2637,6 +2663,7 @@ def warm_caches():
         if not NO_SCREENER_JOB:
             run("screener fundamentals", screen)
     threading.Thread(target=after_universe, daemon=True).start()
+    threading.Thread(target=refresh_loop, daemon=True).start()
 
 
 def clear_screen():

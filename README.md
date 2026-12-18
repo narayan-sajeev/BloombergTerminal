@@ -82,8 +82,10 @@ with a few differences:
 
 - **The first visit can take about a minute.** The server sleeps after 15 minutes without visitors and
   wakes on the next visit. To avoid that, point a free uptime monitor (UptimeRobot, cron-job.org) at
-  `https://bloombergterminal.onrender.com/api/health` every 10 minutes; one always-on service fits
-  within Render's 750 free hours a month.
+  `https://bloombergterminal.onrender.com/api/health` every 5–10 minutes; one always-on service fits
+  within Render's 750 free hours a month. While it stays up, the server renews its slow data (FRED,
+  the release calendar, the curve, the S&P 500 list, ETF data, the screener) in the background before
+  each copy expires, so visitors never wait for a refetch; one monitor on `/api/health` is all it needs.
 - **The first load after waking is slower.** The cache resets whenever the server sleeps or restarts,
   so it downloads everything again.
 - **Screener fundamentals are refreshed daily.** Growth, margins, ROE and analyst data come from a
