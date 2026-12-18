@@ -343,3 +343,5 @@ select.inp{height:20px;color:var(--yl)}
 .offline h1{color:var(--dn);font-size:18px;letter-spacing:2px;margin:4px 0 0}
 .offline p{margin:0;line-height:1.55}
 .offline .btn{height:28px;padding:0 16px;margin-top:6px}
+/* Screener: the columns that define the selected preset */
+.t th.scr-hot{color:var(--yl);border-bottom:1px solid var(--yl)}

@@ -110,7 +110,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | News previews | The story's own page, fetched by the server | Only links from the news feed; the opening paragraphs, about 120 words, are shown, with the full story a click away. Paywalled sites show the feed's one-line summary instead |
 | ETF profiles and holdings, analyst ratings and price targets, estimates, ownership | Yahoo Finance quoteSummary | Needs an anonymous session cookie and "crumb" token, which the server gets the same way a browser does (from Yahoo's token endpoint, or a quote page if that's refused) |
 | ETF assets, expense ratios, yields; crypto market caps; screener prices and multiples | Yahoo Finance batch quote | |
-| Screener growth, margins, ROE, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day. The live version reads a daily snapshot instead (see below) |
+| Screener growth, margins, ROE, debt/equity, analyst targets and ratings | Yahoo Finance quoteSummary (financialData), one company at a time | Loaded in the background three at a time the first time you open the screener (a few minutes for all 500), then kept on disk for a day. The live version reads a daily snapshot instead (see below) |
 | Each ETF's own assets | ETF Database (VettaFi) largest-ETFs table, once a day | Corrects Yahoo, whose figure for Vanguard ETFs covers the whole fund including its mutual-fund share classes; Yahoo is used if the page can't be fetched (always the case on the live version) |
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
@@ -245,8 +245,13 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
   payment × payments in the previous year / the prior close.
 - **Screener:** P/E is trailing 12 months; forward P/E uses analysts' next-12-month EPS; revenue and
   EPS growth compare the latest quarter with the same quarter a year earlier; margins and ROE are
-  trailing 12 months; upside is the mean analyst target vs the current price. A company with no value
-  for a filtered field is left out, and a P/E ceiling never passes negative earnings.
+  trailing 12 months; debt/equity is total debt over shareholders' equity from the latest balance sheet
+  (n/m when equity is negative); upside is the mean analyst target vs the current price. A company with
+  no value for a filtered field is left out, and a P/E or D/E ceiling never passes negative earnings or
+  equity. The QUALITY preset is operating margin ≥ 25%, ROE ≥ 20% and D/E ≤ 1.0x. Each preset sorts by
+  the metric that defines it (VALUE: forward P/E, lowest first; GROWTH: EPS growth; QUALITY: ROE; INCOME:
+  yield; ANALYST PICKS: upside; MOMENTUM: 1-year return) and highlights its columns. Your own limits on
+  any column are under FILTERS ▸.
 
 ## Daily screener snapshot
 
