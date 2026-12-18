@@ -162,6 +162,12 @@ table.t{border-collapse:collapse;width:100%}
 .eco-mini{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0}
 .eco-mini>.btn.eco-exp{position:absolute;top:3px;right:4px;z-index:2}
 .eco-step{display:flex;gap:6px;align-items:center}
+/* Compare: the tickers as chips (× removes), a box to add one, and one-click suggestions */
+.cmp-pick{gap:8px;flex-wrap:wrap}
+.cmp-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #2a2a2a;background:#0b0b0b;padding:1px 4px 1px 6px}
+.cmp-x{background:none;border:0;color:#777;font:inherit;cursor:pointer;padding:0 3px}.cmp-x:hover{color:var(--dn)}
+.cmp-add{background:#050505;border:1px solid #444;color:var(--yl);font:inherit;font-size:11px;width:110px;height:19px;padding:0 5px;text-transform:uppercase}
+.cmp-add::placeholder{color:#666}.cmp-add:focus{outline:none;border-color:var(--am)}
 /* Macro > Overview: two boxed summaries (curve, next releases) between the title and the table */
 .mo-cards{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;padding:8px 8px 6px;flex:none}
 .mo-cards.one{grid-template-columns:minmax(0,1fr)}
@@ -200,6 +206,8 @@ table.t{border-collapse:collapse;width:100%}
 }
 /* funds, comparisons, street views */
 .cmpg{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:4px 14px;padding:4px 6px}
+/* and as a last resort a Compare table scrolls inside its own column rather than running into the next */
+.cmpg .tsc{display:block;overflow-x:auto;min-width:0}
 .cmpg .note{grid-column:1/-1;padding-left:0}
 .cmpg .t td,.cmpg .t th{padding:1px 5px}
 .quilt td{line-height:1.25;padding:2px 6px;font-size:11px;min-width:62px;vertical-align:top}

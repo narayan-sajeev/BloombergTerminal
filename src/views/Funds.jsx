@@ -1,13 +1,13 @@
 // Fund views: ETF (screener of the largest ETFs by category), COMP (side-by-side comparison of
 // any securities, built for ETFs), and the fund version of DES (profile, holdings, performance).
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { S, isLive, getMeta, quote, dps, riskFree, getBars, ensureFin } from '../lib/data.js';
+import { S, isLive, getMeta, quote, dps, riskFree, getBars, ensureFin, peersOf } from '../lib/data.js';
 import { RVView } from './Market.jsx';
 import { ensureQX, ensureLong, ensureMax, ensureProfiles, ensureProfile, fundFacts, themesBySize, totalReturnSeries, weeklySeries, getProfile } from '../lib/funds.js';
 import { trailingReturns, monthlyReturns, riskStats, yearlyReturns, rebase, rollingReturns, drawdowns, holdingsOverlap, yearsBetween, idxAtOrBefore, pearson } from '../lib/analytics.js';
 import { fx, fpct, frac, fracSg, fbig, cls, dateLabel } from '../lib/format.js';
 import { drawLines, drawBars, drawScatter, C } from '../lib/charts.js';
-import { THEME_GROUPS, ETF_INFO, ETF_ALL, BENCH, SECTOR_PROFILE } from '../lib/universe.js';
+import { THEME_GROUPS, ETF_INFO, ETF_ALL, BENCH, SECTOR_PROFILE, SECTOR_ETFS } from '../lib/universe.js';
 import { Canvas, Head, Seg, Note, Empty, Loading, Bar, heat, KV, useAsync } from '../ui.jsx';
 import { EXP } from '../lib/exporter.js';
 
@@ -256,7 +256,66 @@ const TR_KEYS = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', '10Y', '15Y', '20Y',
 /** Index of the best value in a row: dir 1 = highest, -1 = lowest, 0 = none. */
 const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) return; if (bi < 0 || (dir > 0 ? v > vals[bi] : v < vals[bi])) bi = i; }); return vals.filter((v) => v != null).length > 1 ? bi : -1; };
 
-export function COMPView({ syms, tab0, note, onPick, tick }) {
+/**
+ * What else to compare against, one click each: the S&P 500, the Nasdaq-100, a stock's sector fund,
+ * its two largest same-sector peers, or for a fund the next-largest funds in its theme.
+ */
+function compSuggestions(syms) {
+  const out = [], add = (sym, why) => { if (sym && !syms.includes(sym) && !out.some((x) => x[0] === sym)) out.push([sym, why]); };
+  add(BENCH, 'S&P 500'); add('QQQ', 'Nasdaq-100');
+  const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
+  if (eq) {
+    const u = S.universe && S.universe.holdings.find((h) => h.sym === eq), etf = u && SECTOR_ETFS.find((x) => x[1] === u.sector);
+    if (etf) add(etf[0], u.sector);
+    (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer'));
+  }
+  const fund = ETF_INFO[syms[0]] ? syms[0] : null; // only when comparing a fund (not when SPY is just the benchmark)
+  if (fund) for (const g of THEME_GROUPS) for (const [, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar fund'));
+  return out.slice(0, 6);
+}
+
+/** Compare's two-column sections (profile | risk, …) need about 75px per ticker: with four or more
+ *  they stack into one column instead of squeezing, so tables never overlap. */
+const cmpCols = (n) => ({ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${Math.max(380, 240 + 75 * n)}px), 1fr))` }); // min(100%…): one column on a phone
+
+/** Up to six side by side: enough for a real comparison, and every table, chart legend and colour
+ *  stays readable (six distinct line colours, six value columns). */
+export const COMP_MAX = 6;
+
+/**
+ * The comparison's tickers as chips. Any of them can be removed with × (SPY included, and the
+ * security you started from), down to one; a box adds a ticker and one-click suggestions offer
+ * sensible things to compare against. Names shorten as the row fills so it never gets crowded.
+ */
+function CompPicker({ syms, onChange, onPick }) {
+  const [txt, setTxt] = useState('');
+  const room = COMP_MAX - syms.length;
+  const sugg = room > 0 ? compSuggestions(syms).slice(0, Math.min(4, room)) : [];
+  const nameLen = syms.length <= 2 ? 24 : syms.length <= 4 ? 12 : 0;
+  const addSym = (x) => { const t = String(x || '').trim().toUpperCase(); setTxt(''); if (t && !syms.includes(t) && syms.length < COMP_MAX) onChange([...syms, t]); };
+  return (
+    <div className="sub cmp-pick">
+      {syms.map((s, i) => {
+        const name = (ETF_INFO[s] && ETF_INFO[s].what) || String(getMeta(s).name || '');
+        return (
+          <span key={s} className="cmp-chip" title={name}>
+            <span style={{ color: PAL(i) }}>■</span> <b className="amb click" onClick={() => onPick(s, 'DES')} title={`Open ${s}`}>{s}</b>
+            {nameLen > 0 && <span className="dim">{name.length > nameLen ? name.slice(0, nameLen - 1) + '…' : name}</span>}
+            {syms.length > 1 && <button className="cmp-x" onClick={() => onChange(syms.filter((x) => x !== s))} title={`Remove ${s}`} aria-label={`Remove ${s}`}>×</button>}
+          </span>
+        );
+      })}
+      {room > 0 ? (
+        <input className="cmp-add" value={txt} placeholder="+ ADD TICKER" maxLength={14} spellCheck={false}
+          onChange={(e) => setTxt(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') addSym(txt); e.stopPropagation(); }} title={`Type a ticker and press Enter (up to ${COMP_MAX})`} />
+      ) : <span className="mut" title="Remove one to add another">{COMP_MAX} MAX</span>}
+      {!!sugg.length && <span className="mut">ADD:</span>}
+      {sugg.map(([sym, why]) => <button key={sym} className="btn" onClick={() => addSym(sym)} title={`Add ${sym} (${why})`}>{sym} <span className="mut">{why}</span></button>)}
+    </div>
+  );
+}
+
+export function COMPView({ syms, tab0, note, onPick, tick, onChange }) {
   const [tab, setTab] = useState(tab0 || 'SUMMARY'), [per, setPer] = useState('MAX'), [roll, setRoll] = useState('3Y');
   const st = useAsync(async () => {
     const all = [...new Set([...syms, BENCH])], errs = [];
@@ -296,9 +355,8 @@ export function COMPView({ syms, tab0, note, onPick, tick }) {
   const rollE = rollOpts.includes(roll) ? roll : rollOpts[rollOpts.length - 1];
   const head = (
     <>
-      <Head title="COMPARE" right={<Seg opts={tabs} val={tabE} set={setTab} />}>
-        {syms.map((s, i) => <span key={s} className="click" onClick={() => onPick(s, 'DES')}><span style={{ color: PAL(i) }}>■</span> <b className="amb">{s}</b> <span className="dim">{(ETF_INFO[s] && ETF_INFO[s].what) || String(getMeta(s).name).slice(0, 26)}</span></span>)}
-      </Head>
+      <Head title="COMPARE" right={<Seg opts={tabs} val={tabE} set={setTab} />} />
+      <CompPicker syms={syms} onPick={onPick} onChange={(list) => onChange && onChange(list, tabE)} />
       {['SUMMARY', 'GROWTH', 'DRAWDOWN'].includes(tabE) && <div className="sub"><span className="mut">{tabE === 'SUMMARY' ? 'RISK STATISTICS OVER' : 'PERIOD'}</span>{perOpts.length > 1 && <Seg opts={perOpts} val={perE} set={setPer} />}
         <span className="mut">{dateLabel(D.start)} → {dateLabel(D.last)} ({yearsBetween(D.start, D.last).toFixed(1)} yrs){D.shortWindow ? ` · limited by the youngest fund (from ${dateLabel(D.common)})` : ''}</span>
         </div>}
@@ -329,7 +387,7 @@ function CompSummary({ syms, D }) {
   const Row = ({ label, vals, fmt, dir, tip }) => { const bi = bestIdx(vals, dir); return <tr title={tip}><td className="l">{label}</td>{vals.map((v, i) => <td key={i} className={(i === bi ? 'amb b ' : '') + (dir && fmt === pct1 ? cls(v) : '')}>{fmt(v)}</td>)}</tr>; };
   const corr = syms.map((a) => syms.map((b) => { const ma = new Map(D.mWin(a).map((x) => [x.m, x.r])), mb = D.mWin(b).filter((x) => ma.has(x.m)); return mb.length > 6 ? pearson(mb.map((x) => ma.get(x.m)), mb.map((x) => x.r)) : null; }));
   return (
-    <div className="cmpg">
+    <div className="cmpg" style={cmpCols(syms.length)}>
       <div>
         <div className="kvh">PROFILE</div>
         <div className="tsc"><table className="t"><thead><tr><th className="l" />{syms.map((s, i) => <th key={s} style={{ color: PAL(i) }}>{s}</th>)}</tr></thead><tbody>
@@ -469,7 +527,7 @@ function CompHoldings({ syms, onPick }) {
   const secW = F.map((f) => Object.fromEntries(f.sectors.map((x) => [gicsName(x.k), x.w])));
   const assets = ['stock', 'bond', 'cash', 'other', 'preferred', 'convertible'].filter((k) => F.some((f) => f.assets[k] > 0.001));
   return (
-    <div className="cmpg">
+    <div className="cmpg" style={cmpCols(syms.length)}>
       <div>
         {funds.length > 1 && <>
           <div className="kvh">OVERLAP OF TOP HOLDINGS <span className="mut">(sum of the smaller weight in each shared holding)</span></div>

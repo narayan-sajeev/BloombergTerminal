@@ -31,7 +31,7 @@ export function secTabsFor(type) {
 /** [command, syntax, description, example, group]: the help screen and command-line hints. */
 export const FUNCS = [
   ['TICKER', '<TICKER>', 'Open a stock, ETF, index, currency, commodity or crypto. Tabs: overview (with dividends), chart, financials, analysts, ownership & filings', 'NVDA', 'SCREENS'],
-  ['COMP', 'COMP <T1> <T2> … (up to 6)  ·  RV <T>  ·  CORR', 'Compare funds or stocks: returns, risk and correlation, growth of $10K, calendar years, rolling returns, drawdowns, holdings overlap, valuation. RV <T> opens the valuation tab against its sector peers; CORR compares the major asset classes (stocks, bonds, credit, gold, the dollar)', 'COMP VOO QQQ SCHD', 'SCREENS'],
+  ['COMP', 'COMP <T1> <T2> … (up to 6)  ·  RV <T>  ·  CORR', 'Compare up to six funds or stocks: returns, risk and correlation, growth of $10K, calendar years, rolling returns, drawdowns, holdings overlap, valuation. In Compare, × removes a ticker and + ADD adds one. RV <T> opens the valuation tab against its sector peers; CORR compares the major asset classes (stocks, bonds, credit, gold, the dollar)', 'COMP VOO QQQ SCHD', 'SCREENS'],
   ['MKTS', 'MKTS', 'Stock markets: world indices, sectors, S&P 500 movers, earnings calendar, screener', 'MKTS', 'SCREENS'],
   ['MACRO', 'MACRO', 'Macro: Treasury curve, currencies, commodities, crypto, economic data', 'MACRO', 'SCREENS'],
   ['ETF', 'ETF [BONDS|SECTORS|INTL|…]', 'ETF screen: the largest funds by category with fees, assets, returns and risk; risk/return chart; year-by-year ranking', 'ETF', 'SCREENS'],

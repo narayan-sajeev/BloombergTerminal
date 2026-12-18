@@ -114,7 +114,7 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, on
         <span className="w b">{fx(q.last, dp)}</span><span className={cls(q.chg)}>{fsg(q.chg, dp)} ({fpct(q.pct)})</span>
         <span className="mut">{m.type}{m.exch ? ' · ' + m.exch : ''}</span>
         <span className="sp" />
-        <button className="btn" title="Compare with similar funds or the S&P 500" onClick={() => onCmd(compareWith)}>COMPARE ▸</button>
+        <button className="btn" title="Compare with the S&P 500 (funds: with similar funds). In Compare you can add, remove or swap tickers." onClick={() => onCmd(compareWith)}>COMPARE ▸</button>
         <button className={'btn' + (watching ? ' on' : '')} title={watching ? 'In your watchlist: click to remove' : 'Add to MY LIST at the top of the watchlist'} onClick={() => onCmd(`WATCH ${watching ? 'DEL' : 'ADD'} ${sym}`)}>{watching ? '✓ WATCHING' : '+ WATCH'}</button>
       </div>
       <Tabs tabs={tabs} val={t} set={setTab} />
@@ -331,9 +331,10 @@ function App() {
     return list.filter((x) => !bad.includes(x));
   };
   const openSec = (s, tab) => { setActive(s); if (tab) setSecTab(tab); setScreen('SEC'); setPane(2); };
-  const openComp = async (list, tab0, note2) => {
+  // the COMP command needs two tickers; the Compare editor may go down to one (you removed the rest)
+  const openComp = async (list, tab0, note2, min = 2) => {
     list = await needSome([...new Set(list)].slice(0, 6));
-    if (list.length < 2) { err('COMPARE needs at least two tickers with data'); return; }
+    if (list.length < min) { err(min > 1 ? 'COMPARE needs at least two tickers with data' : 'NO DATA FOR THAT TICKER'); return; }
     setComp({ syms: list, tab0, note: note2, id: Date.now() }); setScreen('COMP'); setPane(2);
   };
 
@@ -473,7 +474,7 @@ function App() {
   const mine = useMemo(() => new Set(myList), [myList]);
   let vp;
   if (screen === 'SEC') vp = <SecurityScreen sym={active} tab={secTab} setTab={setSecTab} tick={tick} tf={tf} setTf={setTf} gpOpt={gpOpt} setGpOpt={setGpOpt} onPick={pick} onCmd={run} watching={myList.includes(active)} />;
-  else if (screen === 'COMP' && comp) vp = <COMPView key={comp.id} syms={comp.syms} tab0={comp.tab0} note={comp.note} onPick={pick} tick={tick} />;
+  else if (screen === 'COMP' && comp) vp = <COMPView key={comp.id} syms={comp.syms} tab0={comp.tab0} note={comp.note} onPick={pick} tick={tick} onChange={(list, tab) => openComp(list, tab, undefined, 1)} />;
   else if (screen === 'MKTS') vp = <MarketsScreen tabs={MKT_TABS} tab={mktTab} setTab={setMktTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
   else if (screen === 'MACRO') vp = <MarketsScreen tabs={MACRO_TABS} tab={macroTab} setTab={setMacroTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
   else vp = <ETFView tab={etfTab} onPick={pick} onCmd={run} tick={tick} />;

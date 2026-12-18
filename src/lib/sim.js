@@ -140,6 +140,11 @@ export function simFin(sym, m) {
   };
 }
 
+// Simulated Treasury curve (3M, 6M, 2Y, 5Y, 10Y, 30Y) built around the 10-year yield: OFF0 is each
+// tenor's spread to the 10-year today, FRONT how much higher the short end sat per year back in time.
+const OFF0 = [0.2, 0.15, -0.15, -0.1, 0, 0.35];
+const FRONT = [0.6, 0.5, 0.35, 0.15, 0, -0.05];
+
 export function simCurve(tnxBars, daysAgo) {
   const n = tnxBars.length, i = Math.max(0, n - 1 - daysAgo), ten = tnxBars[i].c, r = rng('YC:' + tnxBars[i].t);
   const k = Math.min(daysAgo, 504) / 252;
