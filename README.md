@@ -85,7 +85,7 @@ with a few differences:
   and yield are live, as locally.
 - **ETF fund sizes come from Yahoo.** ETF Database refuses cloud servers, so Yahoo's figures are used.
   For Vanguard ETFs these cover the whole fund including its mutual-fund share classes, which can lift
-  Vanguard funds higher in the ETF themes ranking (and the watchlist's ETF row) than they'd be locally.
+  Vanguard funds higher in the ETF themes ranking than they'd be locally.
 
 Your watchlist and settings are saved in your own browser, so other visitors never see them.
 
@@ -138,8 +138,12 @@ while the browser tab is hidden), so switching screens is usually instant. See `
 Click any row in any table to open that security.
 
 On a phone (screens up to 700px wide) the terminal shows one pane at a time: a bar at the bottom switches
-between the watchlist, the current security, Markets, Macro, ETFs and news, and tapping a row opens
-that security. The command line stays at the top for typing tickers; wide tables scroll sideways.
+between the watchlist, the current security, Markets, Macro, ETFs and news (Compare opens from a
+security), and tapping a row opens that security. The command line stays at the top for typing
+tickers and plain words. Wide tables scroll sideways with their first column pinned, and tabs and
+button rows scroll sideways too. On charts, tap for the crosshair, drag one finger to measure and drag
+two fingers sideways to pan. On Economy, tapping an indicator opens its full-size chart. LINK in
+the header copies the screen's address; CSV export is desktop only.
 
 ### What each tab shows
 
@@ -148,10 +152,14 @@ that security. The command line stays at the top for typing tickers; wide tables
   yearly cost per $10K, AUM, yield, NAV premium/discount, returns vs category and S&P 500 out to since
   inception, risk vs category, allocation, sectors, bond duration and credit, top holdings.
 - **Chart:** candles or line, 1 day to 10 years or MAX (since the first trading day; panning back past
-  the 10 years loaded at startup fetches the rest), volume bars below the price (VOL toggles them; instruments without volume don't offer it), and
-  earnings, dividend and split markers. Markers appear only while they stay
-  readable: splits always, then earnings, then dividends, each only if every marker gets about 24 px,
-  so long ranges like 10Y or MAX show just splits (and maybe earnings) until you zoom in.
+  the 10 years loaded at startup fetches the rest), volume bars below the price (VOL toggles them;
+  instruments without volume don't offer it), and earnings, dividend and split markers (EVENTS
+  toggles them, and isn't offered for yields, indices, currencies and others that have none). Markers
+  appear only while they stay readable: splits always, then earnings, then dividends, each only if
+  every marker gets about 24 px, so long ranges like 10Y or MAX show just splits (and maybe earnings)
+  until you zoom in. Ranges longer than the security's history aren't offered. The header shows the
+  next earnings date in the three weeks before it, and the "drag to measure" hint goes away once
+  you've used a chart.
 - **Financials:** income statement, balance sheet and cash flow for 5 fiscal years plus TTM, with
   growth rates and margins.
 - **Analysts:** consensus rating and how it changed, price targets on a chart, every rating change,
@@ -174,6 +182,7 @@ Bloomberg-style codes jump straight to a tab, but nothing requires them:
 | `RV [T…]`, `CORR` | Compare: valuation vs sector peers; the major asset classes |
 | `WATCH ADD <T> …`, `WATCH DEL <T>`, `WATCH CLEAR` | Edit MY LIST at the top of the watchlist |
 | `EXPORT`, `REFRESH`, `LIVE OFF`, `HELP` | Download the current table, refresh, pause, help |
+| Plain words: `movers`, `earnings`, `screener`, `yield curve`, `economy`, `oil`, `bitcoin`, `aapl chart`, `msft financials`, `compare voo qqq` | The matching screen, tab or security (suggested as you type) |
 
 A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffix: `EE US`.
 
@@ -185,6 +194,7 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | ETF themes | About 30 investment exposures (S&P 500, total U.S. market, Nasdaq-100, large growth, developed markets, emerging markets, U.S. aggregate bonds, gold…), each with the major ETFs that track it. The themes are the one deliberate choice; everything else is live data: the theme's largest fund represents it, and themes are ranked by the total assets of their funds. So the screen never lists VOO, IVV and SPY as if they were different investments, and ▸ on any theme shows its alternatives for comparing fees |
 | Compare from an ETF | The fund vs the representatives of the two largest other themes in its group (or vs its own theme's largest fund, if it isn't that) |
 | Compare from a stock | The stock vs the S&P 500 (`SPY`) |
+| Macro overview | 3-month, 5-, 10- and 30-year Treasury yields, the dollar index, EUR, JPY and GBP, WTI, Brent, natural gas, gold, copper, bitcoin, ether and the VIX, in a fixed order |
 | Markets | Each market's headline benchmark; G10 and major emerging currencies; the main energy, metal, grain, soft and livestock futures; the ten largest crypto assets; the 11 sector SPDRs; 14 FRED economic series |
 | Benchmark | `SPY` (S&P 500) for beta, relative returns and comparisons |
 
@@ -199,7 +209,8 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | `F1`–`F5` | Help · Markets · Macro · ETFs · Refresh quotes |
 | `◀` `▶`, `Alt+←` `Alt+→`, browser buttons or trackpad swipe | Back / forward through screens, securities and tabs |
 | Click and drag on a chart | Measure the change between two points: the range is highlighted and a label shows the change, % change (annualized over a year or more), and high/low on price charts |
-| Scroll sideways on a chart (trackpad, or Shift + wheel) | Move the price chart or an Economy chart back and forward in time (1D/5D: by session, about 60 sessions back); `LATEST ▶▶` jumps back |
+| Scroll sideways on a chart (trackpad, or Shift + wheel; two fingers on a phone) | Move the price chart or an Economy chart back and forward in time (1D/5D: by session, about 60 sessions back); `LATEST ▶▶` jumps back |
+| `Esc` in a full-size Economy chart | Back to the list of indicators |
 
 ## Methodology
 
@@ -256,7 +267,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 |---|---|
 | `src/main.jsx` | App shell: the screens, command router, keyboard, persistence |
 | `src/views/` | One file per group of functions (`Funds.jsx`, `Analyst.jsx`, `Cross.jsx`, `Screener.jsx`, …) |
-| `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), command parser, defaults (`universe.js`), simulator |
+| `src/lib/` | Analytics, charts, data layer (`data.js`, `funds.js`), background loading (`prefetch.js`), release calendar (`calendar.js`), command parser and plain words (`commands.js`), defaults (`universe.js`), simulator |
 | `tests/` | `analytics.test.mjs` and `test_server.py` |
 | `scripts/screener_snapshot.py`, `.github/workflows/screener-data.yml` | The daily screener snapshot for the live version |
 | `scripts/smoke_test.py`, `scripts/capture_screenshots.py` | Live end-to-end check of every data source; README screenshots |

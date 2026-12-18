@@ -589,12 +589,12 @@ function Help({ go }) {
       <h3>LINKS</h3>
       <p>Every screen has its own address, so you can bookmark it or send it: the address bar always shows it (#AAPL/GP is Apple's chart, #MKTS/MOST the movers, #MACRO/ECO the economy) and LINK in the workspace header copies it.</p>
       <h3>KEYBOARD</h3>
-      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now. A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
+      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
       <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
       <p>{isLive()
-        ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings and insider trades from SEC EDGAR; option chains from Cboe. No keys or accounts.'
+        ? 'LIVE: prices, fund data, analyst ratings and estimates from Yahoo Finance (may be delayed); S&P 500 weights from State Street or iShares; Treasury yields from home.treasury.gov; economic data from FRED; financial statements, filings, insider trades and earnings dates from SEC EDGAR; release dates from the Federal Reserve, BLS and BEA calendars; news previews from the publishers\' pages. Quotes on screen refresh every 5 seconds. No keys or accounts.'
         : 'SIMULATED: the data server is not running, so prices are generated locally and screens that need real data (analysts, fund holdings, filings, economy) say so. Run python3 terminal_server.py and open http://127.0.0.1:8765 for live data.'}</p>
     </>
   );

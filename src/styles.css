@@ -302,6 +302,10 @@ select.inp{height:20px;color:var(--yl)}
   .mtab{flex:1 1 0;min-width:0;height:48px;padding:0 2px;background:none;border:0;border-top:2px solid transparent;color:#aaa;font:inherit;font-size:11px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
   .mtab.on{color:var(--yl);border-top-color:var(--yl);font-weight:700}
   .eco-col{grid-template-rows:minmax(0,1fr)}
+  /* any long button group (e.g. the ETF screen's groups) scrolls sideways instead of running off the screen */
+  .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .seg::-webkit-scrollbar{display:none}
+  .seg>.btn{flex:none}
   .mo-cards{grid-template-columns:minmax(0,1fr)}
   .mo-tenors{gap:12px}
   .mo-curve{grid-template-columns:minmax(0,1fr) auto}
