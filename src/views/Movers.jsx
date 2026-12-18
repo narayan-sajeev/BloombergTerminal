@@ -83,7 +83,7 @@ export function MOVView({ onPick, mine = new Set() }) {
       <Head title="S&P 500 MOVERS" right={<Seg opts={[[10, 'TOP 10'], [25, 'TOP 25']]} val={n} set={setN} title="How many names per list" />}>
         <span className="mut">AS OF {asOf(data.asOf)} NY</span>
         <span className="mut" title="Advancers vs decliners among S&P 500 companies">BREADTH <span className="pos">{up} UP</span> · <span className="neg">{dn} DOWN</span></span>
-        {err && <span className="neg" title={err}>REFRESH FAILED</span>}
+        {err && <span className="neg" title={err}>UPDATE FAILED · RETRYING</span>}
       </Head>
       <div className="scroll"><div className="movg">
         {lists.map(([k, tip, rs]) => <MoverTable key={k} title={k} tip={tip} rows={rs} onPick={onPick} mine={mine} metric={k === 'MOST ACTIVE' ? 'dv' : 'rv'} />)}

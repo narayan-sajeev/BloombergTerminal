@@ -278,7 +278,7 @@ export class ViewBoundary extends React.Component {
   static getDerivedStateFromError(err) { return { err }; }
   componentDidCatch(err) { console.error(err); }
   render() {
-    if (this.state.err) return <div className="empty"><span className="neg">This view hit an error: {String(this.state.err.message || this.state.err)}</span><br />Try another function or REFRESH. The rest of the terminal still works.</div>;
+    if (this.state.err) return <div className="empty"><span className="neg">This view hit an error: {String(this.state.err.message || this.state.err)}</span><br />Try another screen or reload the page. The rest of the terminal still works.</div>;
     return this.props.children;
   }
 }

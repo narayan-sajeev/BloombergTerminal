@@ -399,11 +399,6 @@ function App() {
         const d = EXP.view(); downloadCSV(d.name, d.header, d.rows); note(`EXPORTED ${d.name}.csv (${d.rows.length} rows)`);
         return;
       }
-      case 'REFRESH': {
-        if (isLive()) { setBusy(true); try { await pollQuotes(); note('QUOTES REFRESHED'); } catch (e) { err('REFRESH FAILED: ' + e.message); } setBusy(false); }
-        setTick((t) => t + 1);
-        return;
-      }
       default:
         err(`UNKNOWN COMMAND "${P.raw}" · type a ticker, or HELP`);
     }
@@ -418,7 +413,7 @@ function App() {
       if (e.key === 'Escape') { if (ref.current.modal) setModal(null); inputRef.current && inputRef.current.focus(); return; }
       if (e.key === '/' && !inInput) { e.preventDefault(); inputRef.current && inputRef.current.focus(); return; }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey && (!inInput || !e.target.value)) { e.preventDefault(); goRef.current[e.key === 'ArrowLeft' ? 'goBack' : 'goFwd'](); return; }
-      const fk = { F1: 'HELP', F2: 'MKTS', F3: 'MACRO', F4: 'ETF', F5: 'REFRESH' }[e.key];
+      const fk = { F1: 'HELP', F2: 'MKTS', F3: 'MACRO', F4: 'ETF' }[e.key]; // F5 stays the browser's reload
       if (fk) { e.preventDefault(); runRef.current(fk); return; }
       if (!inInput && ref.current.pane === 1 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault();
@@ -525,7 +520,7 @@ function App() {
         <span className="mut">{S.lastPoll ? 'QUOTES ' + S.lastPoll.toLocaleTimeString('en-GB', { hour12: false }) : 'CONNECTING'}</span>
         {status && <span className={'msg ' + (status.err ? 'neg' : 'dim')}>{status.err ? '⚠ ' : '› '}{status.msg}</span>}
         <span className="shorts">
-          {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'MACRO'], ['F4', 'ETFS', 'ETF'], ['F5', 'REFRESH']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}
+          {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'MACRO'], ['F4', 'ETFS', 'ETF']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}
         </span>
       </footer>
       {/* Phones show one pane at a time; this bar switches between them (hidden on wider screens). */}
@@ -596,7 +591,7 @@ function Help({ go }) {
       <h3>LINKS</h3>
       <p>Every screen has its own address, so you can bookmark it or send it: the address bar always shows it (#AAPL/GP is Apple's chart, #MKTS/MOST the movers, #MACRO/ECO the economy) and LINK in the workspace header copies it.</p>
       <h3>KEYBOARD</h3>
-      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 refresh quotes now · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
+      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 reloads the page (you come back to the same screen) · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
       <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. The terminal reopens where you left off, on the same screen, tab and security (on a first visit, the largest company in the S&P 500). Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>DATA</h3>
