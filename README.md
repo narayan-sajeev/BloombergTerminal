@@ -84,8 +84,9 @@ with a few differences:
   wakes on the next visit. To avoid that, point a free uptime monitor (UptimeRobot, cron-job.org) at
   `https://bloombergterminal.onrender.com/api/health` every 5–10 minutes; one always-on service fits
   within Render's 750 free hours a month. While it stays up, the server renews its slow data (FRED,
-  the release calendar, the curve, the S&P 500 list, ETF data, the screener) in the background before
-  each copy expires, so visitors never wait for a refetch; one monitor on `/api/health` is all it needs.
+  the release calendar, the curve, the S&P 500 list, the screener, and the price histories visitors
+  opened in the last day) in the background before each copy expires, so visitors never wait for a
+  refetch; one monitor on `/api/health` is all it needs.
 - **The first load after waking is slower.** The cache resets whenever the server sleeps or restarts,
   so it downloads everything again.
 - **Screener fundamentals are refreshed daily.** Growth, margins, ROE and analyst data come from a
@@ -146,7 +147,7 @@ Every screen has its own link, so you can bookmark it or send it: the address ba
 comparison), and LINK in the workspace header copies it.
 
 While you're on one screen, the data behind the others loads in the background (the current
-security's tabs first, then Markets, Macro and ETFs, two requests at a time and paused
+security's tabs first, then Markets, Macro and ETFs, four requests at a time and paused
 while the browser tab is hidden), so switching screens is usually instant. See `src/lib/prefetch.js`.
 Click any row in any table to open that security.
 

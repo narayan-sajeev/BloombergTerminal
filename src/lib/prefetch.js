@@ -2,13 +2,15 @@
 // opening them later is instant instead of a wait. Everything goes through the same caches the
 // screens use (price history in S.bars, profiles, financials, cachedApi), so nothing is fetched twice.
 //
-// Polite by design: two requests at a time, a short pause between them, nothing while the browser
+// Polite by design: four requests at a time, a short pause between them, nothing while the browser
 // tab is hidden, and the server's own caches mean a second visitor costs almost nothing upstream.
 import { S, isLive, ensureAll, ensureFin, cachedApi, getMeta } from './data.js';
 import { ensureProfile, ensureQX, ensureLong, themesBySize } from './funds.js';
 import { MONITORS, SECTOR_ETFS, BENCH, ETF_ALL, ECO } from './universe.js';
 
-const CONCURRENCY = 2, GAP_MS = 120;
+// four at a time: most answers now come from the server's warm cache, so this mainly shortens the
+// background pass (about 90 histories) without adding load upstream
+const CONCURRENCY = 4, GAP_MS = 60;
 const queue = [];
 const queued = new Set();
 let running = 0;

@@ -428,7 +428,15 @@ def history(sym, rng="10y"):
         log(f"history {sym} {rng}: {len(bars)} bars {bars[0]['t']} -> {bars[-1]['t']}")
         mo["first"] = _iso((res.get("meta") or {}).get("firstTradeDate"))
         return {"sym": sym, "bars": bars, "meta": mo, "events": to_events(res)}
-    return CACHE.get(("hist", sym) if rng == "10y" else ("hist-full", sym, rng), 1800 if rng == "10y" else 6 * 3600, load)
+    if rng == "10y" and not getattr(_REFRESH, "on", False):
+        HIST_SEEN[sym] = time.time()
+    # 3 hours: earlier days' bars don't change during the day, and the page keeps the latest bar
+    # current from live quotes, so a few hours' old history is as good as a fresh one
+    return CACHE.get(("hist", sym) if rng == "10y" else ("hist-full", sym, rng), HIST_TTL if rng == "10y" else 6 * 3600, load)
+
+
+HIST_TTL = 3 * 3600
+HIST_SEEN = {}  # symbol -> when a page last asked for its 10-year history (the refresher keeps these warm)
 
 
 def one_quote(sym):
@@ -2331,6 +2339,9 @@ def get_text_any(url, headers=None):
 
 
 def etf_assets_table():
+    if HOSTED:  # ETF Database refuses cloud servers (HTTP 403 every time), so don't spend requests on it
+        raise NotFound("ETF Database refuses cloud servers; Yahoo's fund sizes are used")
+
     def load():
         aum = parse_etfdb(get_text_any(ETFDB_URL, {"Accept": "text/html", "Referer": "https://etfdb.com/"}))
         log(f"ETF assets from ETF Database: {len(aum)} funds (largest: " + ", ".join(f"{k} ${v / 1e9:.0f}B" for k, v in sorted(aum.items(), key=lambda x: -x[1])[:5]) + ")")
@@ -2627,7 +2638,7 @@ def refresh_loop():
     S&P 500 constituents, ETF assets, the screener) once it's three-quarters through its cache time,
     so on an always-on server no visitor ever waits for an expired copy to be fetched again."""
     jobs = [("FRED economic data", lambda: fred(ECO_IDS)), ("release calendar", calendar), ("Treasury curve", curve),
-            ("S&P 500 constituents", universe), ("ETF assets", etf_assets_table), ("screener", screen)]
+            ("S&P 500 constituents", universe), ("screener", screen)] + ([] if HOSTED else [("ETF assets", etf_assets_table)])
     while True:
         time.sleep(1800)
         _REFRESH.on = True
@@ -2637,6 +2648,20 @@ def refresh_loop():
                     fn()
                 except Exception as e:  # noqa: BLE001 - the next round (or a visitor) tries again
                     log(f"refresh: {name} unavailable ({str(e)[:120]})")
+            # price histories pages asked for in the last day (the watchlist, Markets, Macro, the
+            # securities people open), renewed before they expire so they're always ready
+            recent = [sym for sym, t in list(HIST_SEEN.items()) if time.time() - t < 86400]
+            def renew(sym):  # the refresh flag is per thread, so set it in the worker too
+                _REFRESH.on = True
+                try:
+                    return history(sym)
+                finally:
+                    _REFRESH.on = False
+            for f in [POOL.submit(renew, sym) for sym in recent]:
+                try:
+                    f.result()
+                except Exception:  # noqa: BLE001 - a symbol that fails now is retried by the page
+                    pass
         finally:
             _REFRESH.on = False
 
@@ -2652,7 +2677,7 @@ def warm_caches():
         except Exception as e:  # noqa: BLE001 - the page retries and reports its own errors
             log(f"warm-up: {name} unavailable ({str(e)[:160]})")
     jobs = [("FRED economic data", lambda: fred(ECO_IDS)), ("release calendar", calendar), ("Treasury curve", curve),
-            ("S&P 500 constituents", universe), ("ETF assets", etf_assets_table)]
+            ("S&P 500 constituents", universe)] + ([] if HOSTED else [("ETF assets", etf_assets_table)])
     for name, fn in jobs:
         threading.Thread(target=run, args=(name, fn), daemon=True).start()
     # once the constituents are known: today's movers, and (running locally) the screener's
