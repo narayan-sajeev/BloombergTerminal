@@ -40,11 +40,11 @@ export const FUNCS = [
   ['WATCH', 'WATCH ADD|DEL <T> …  ·  WATCH CLEAR', 'Your own list at the top of the watchlist, saved in this browser (or + WATCH on a security)', 'WATCH ADD PLTR', 'TOOLS'],
   ['NEWS', 'NEWS <T>', 'Headlines for a ticker', 'NEWS AAPL', 'TOOLS'],
   ['EXPORT', 'EXPORT', 'Download the current table as CSV', 'EXPORT', 'TOOLS'],
-  ['REFRESH', 'REFRESH  ·  LIVE [ON|OFF]', 'Refresh quotes now, or pause and resume updates', 'REFRESH', 'TOOLS'],
+  ['REFRESH', 'REFRESH', 'Refresh quotes now (they also update on their own every 5 seconds)', 'REFRESH', 'TOOLS'],
   ['HELP', 'HELP', 'This list', 'HELP', 'TOOLS'],
 ];
 
-const ALL_CODES = ['COMP', 'MKTS', 'MACRO', 'ETF', 'RV', 'NEWS', 'EXPORT', 'REFRESH', 'LIVE', 'HELP', 'CORR', 'WATCH',
+const ALL_CODES = ['COMP', 'MKTS', 'MACRO', 'ETF', 'RV', 'NEWS', 'EXPORT', 'REFRESH', 'HELP', 'CORR', 'WATCH',
   ...Object.keys(SEC_CODE), ...Object.keys(MKT_CODE), ...Object.keys(MACRO_CODE)];
 export const FN = new Set(ALL_CODES);
 

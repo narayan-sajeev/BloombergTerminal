@@ -159,7 +159,6 @@ function App() {
   const [etfTab, setEtfTab] = useState('ALL');
   const [comp, setComp] = useState(null);
   const [tf, setTf] = useState('1Y');
-  const [live, setLive] = useState(true);
   const [tick, setTick] = useState(0);
   const [status, setStatus] = useState(null);
   const [modal, setModal] = useState(null);
@@ -286,7 +285,6 @@ function App() {
   };
   const pollRef = useRef(null);
   useEffect(() => {
-    if (!live) return;
     if (isLive()) {
       let running = false, fails = 0;
       const every = S.server && S.server.hosted ? 10000 : 5000;
@@ -306,7 +304,7 @@ function App() {
       return () => { clearInterval(id); clearInterval(cid); document.removeEventListener('visibilitychange', vis); pollRef.current = null; };
     }
     return undefined;
-  }, [live]);
+  }, []);
   // switching screen, tab, security or comparison refreshes its quotes right away instead of at the next tick
   useEffect(() => { if (pollRef.current) setTimeout(() => pollRef.current && pollRef.current(), 50); }, [screen, active, mktTab, macroTab, comp]);
 
@@ -401,7 +399,6 @@ function App() {
         const d = EXP.view(); downloadCSV(d.name, d.header, d.rows); note(`EXPORTED ${d.name}.csv (${d.rows.length} rows)`);
         return;
       }
-      case 'LIVE': { const v = P.args[0] === 'OFF' ? false : P.args[0] === 'ON' ? true : null; setLive((l) => (v == null ? !l : v)); return; }
       case 'REFRESH': {
         if (isLive()) { setBusy(true); try { await pollQuotes(); note('QUOTES REFRESHED'); } catch (e) { err('REFRESH FAILED: ' + e.message); } setBusy(false); }
         setTick((t) => t + 1);
@@ -510,7 +507,7 @@ function App() {
         <Clocks />
       </header>
       <main className="grid">
-        <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className={live ? 'lb' : 'mut'}>{live ? '● LIVE' : '❚❚ PAUSED'}</span>}>
+        <Pane n={1} title="WATCHLIST" cls="p-watch" act={pane === 1} onFocus={() => setPane(1)} right={<span className="lb">● LIVE</span>}>
           <Watchlist active={active} onPick={pick} onCmd={run} tick={tick} mine={myList} movers={movers.data ? movers.data.rows : null} moversErr={movers.err} />
         </Pane>
         <Pane n={2} title={SCREENS.find((x) => x[0] === screen)[1]} cls="p-work" act={pane === 2} onFocus={() => setPane(2)} right={<><button className="btn lnk" title="Copy a link to this screen (the address bar always has it too)" onClick={() => {
@@ -526,7 +523,6 @@ function App() {
       <footer className="bottom">
         <span className="lb"><span className="dot" />LIVE DATA</span>
         <span className="mut">{S.lastPoll ? 'QUOTES ' + S.lastPoll.toLocaleTimeString('en-GB', { hour12: false }) : 'CONNECTING'}</span>
-        <button className="btn" onClick={() => setLive((l) => !l)}>{live ? '❚❚ PAUSE' : '▶ RESUME'}</button>
         {status && <span className={'msg ' + (status.err ? 'neg' : 'dim')}>{status.err ? '⚠ ' : '› '}{status.msg}</span>}
         <span className="shorts">
           {[['F1', 'HELP'], ['F2', 'MARKETS', 'MKTS'], ['F3', 'MACRO'], ['F4', 'ETFS', 'ETF'], ['F5', 'REFRESH']].map(([k, l, c]) => <button key={k} className="sk" onClick={() => run(c || l)}>{k}<span>{l}</span></button>)}

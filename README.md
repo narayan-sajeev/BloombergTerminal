@@ -196,7 +196,7 @@ Bloomberg-style codes jump straight to a tab, but nothing requires them:
 | `BTMM` `YCRV` `WCRS` `CMDTY` `CRYPTO` `ECO` | Macro on that tab |
 | `RV [T…]`, `CORR` | Compare: valuation vs sector peers; the major asset classes |
 | `WATCH ADD <T> …`, `WATCH DEL <T>`, `WATCH CLEAR` | Edit MY LIST at the top of the watchlist |
-| `EXPORT`, `REFRESH`, `LIVE OFF`, `HELP` | Download the current table, refresh, pause, help |
+| `EXPORT`, `REFRESH`, `HELP` | Download the current table, refresh quotes now, help |
 | Plain words: `movers`, `earnings`, `screener`, `yield curve`, `economy`, `oil`, `bitcoin`, `aapl chart`, `msft financials`, `compare voo qqq` | The matching screen, tab or security (suggested as you type) |
 
 A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffix: `EE US`.
@@ -315,7 +315,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 | Economy tab says FRED unavailable | The server switches to your system `curl` automatically; the log shows `FRED accepted curl with …` when it works. If it says FRED is refusing connections, run `curl -sS --http1.1 "https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE" \| head -3`: if that prints data, restart the server; if not, FRED is down or blocking your network, so try later. |
 | Live version takes about a minute to open | Normal: the server sleeps after 15 minutes without visitors and wakes on the next visit. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. Try `REFRESH` later. |
-| Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then `LIVE ON`. |
+| Quotes stop updating | Yahoo may be rate-limiting you. Wait a minute, then press F5 (or type `REFRESH`). |
 
 All data is for information only and is not investment advice.
 
