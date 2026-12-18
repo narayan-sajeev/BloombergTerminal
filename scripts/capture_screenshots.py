@@ -2,10 +2,17 @@
 """
 Screenshots and a short demo GIF for the README, taken from a running terminal with live data.
 
-    python3 -m venv .venv && source .venv/bin/activate                       # once
-    python -m pip install playwright pillow && python -m playwright install chromium
-    python3 terminal_server.py                                               # in one window
-    python scripts/capture_screenshots.py                                    # in another (venv active)
+Once, set up a virtual environment with Playwright and Pillow:
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python3 -m pip install playwright pillow
+    python3 -m playwright install chromium
+
+Then start the server in one window (python3 terminal_server.py) and, in another with the
+virtual environment active (source .venv/bin/activate), run:
+
+    python3 scripts/capture_screenshots.py
 
 Writes docs/screenshots/*.png and docs/demo.gif. Pass another address as the first argument to
 capture a different server (e.g. the hosted version). Each screen is opened through its shareable

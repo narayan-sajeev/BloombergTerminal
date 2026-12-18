@@ -4,8 +4,12 @@ Live smoke test: asks a running terminal server for one sample of every kind of 
 what came back. The unit tests run offline against canned responses; this checks the real
 upstream sources (Yahoo, SEC, Treasury, FRED, publishers' pages) end to end.
 
-    python3 terminal_server.py            # in one window
-    python3 scripts/smoke_test.py         # in another (or: python3 scripts/smoke_test.py http://127.0.0.1:8766)
+Start the server in one window (python3 terminal_server.py), then in another run:
+
+    python3 scripts/smoke_test.py
+
+To check a server on another address, pass it as the argument, e.g.
+python3 scripts/smoke_test.py http://127.0.0.1:8799
 
 Exit code 0 when every check passes, 1 otherwise. Standard library only.
 """

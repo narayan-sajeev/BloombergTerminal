@@ -50,21 +50,21 @@ Some decisions that shaped it:
 ## Quick start
 
 ```bash
-python3 terminal_server.py            # Windows: py terminal_server.py
+python3 terminal_server.py
 ```
 
-Keep both files in the same folder. The script starts a server on `http://127.0.0.1:8765` and
+On Windows, use `py` instead of `python3` here and in the commands below. Keep both files in the same folder. The script starts a server on `http://127.0.0.1:8765` and
 opens it in your browser. The page is up as soon as the opening security loads; the watchlist and everything else follow in the background. Press `Ctrl+C` to stop.
 
-Optional settings:
+Optional settings, each set before starting the server:
 
-```bash
-export SEC_USER_AGENT="Your Name you@email.com"   # the SEC asks automated clients to identify themselves
-export TERMINAL_PORT=8765                         # if busy, the script tries the next 9 ports
-export MT_HOME=~/.market-terminal                 # where the disk cache lives
-python3 terminal_server.py --no-browser           # don't open a browser tab
-python3 terminal_server.py --no-clear             # keep the terminal's earlier output
-```
+| Setting | What it does |
+|---|---|
+| `export SEC_USER_AGENT="Your Name you@email.com"` | The name and email the SEC asks automated clients to send (set up automatically otherwise; see below) |
+| `export TERMINAL_PORT=8765` | The port to use; if it's busy, the script tries the next 9 |
+| `export MT_HOME=~/.market-terminal` | Where the disk cache and settings live |
+| `python3 terminal_server.py --no-browser` | Start without opening a browser tab |
+| `python3 terminal_server.py --no-clear` | Keep the terminal's earlier output instead of clearing it |
 
 SEC EDGAR (used by `FA`, `CF`, `INS` and the valuation in `DES`/`RV`) requires a name and email
 in each request. The server sets this up automatically: it uses `SEC_USER_AGENT` if set, otherwise a
@@ -265,21 +265,35 @@ previous snapshot stays. To refresh it by hand: **Actions** tab → **Screener d
 
 ## Development
 
+Install once, then build (bundles `src/` into `market-terminal.html`) and run the tests (the
+JavaScript analytics tests and the Python server tests, no network needed):
+
 ```bash
 npm install
-npm run build     # bundles src/ into market-terminal.html
-npm test          # JS analytics tests + Python server tests (no network)
-python3 scripts/smoke_test.py            # with the server running: checks every live data source
-python3 scripts/capture_screenshots.py   # with the server running: README screenshots and demo GIF
+npm run build
+npm test
 ```
 
-The screenshot script needs Playwright and Pillow once. The simplest way on a Mac is a virtual
-environment in the project folder:
+With the server running in another window, the smoke test checks every live data source end to end:
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-python -m pip install playwright pillow && python -m playwright install chromium
-python scripts/capture_screenshots.py    # with the server running in another window
+python3 scripts/smoke_test.py
+```
+
+The screenshot script makes the README's screenshots and demo GIF. It needs Playwright and Pillow,
+installed once into a virtual environment in the project folder:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install playwright pillow
+python3 -m playwright install chromium
+```
+
+Then, with the server running in another window (later sessions only need the `source` line first):
+
+```bash
+python3 scripts/capture_screenshots.py
 ```
 
 It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the README shows them.
