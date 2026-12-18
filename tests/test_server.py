@@ -467,7 +467,9 @@ class FredFallback(unittest.TestCase):
         out = ts.fred(["DFF", "T10Y2Y", "UNRATE", "CPIAUCSL", "A191RL1Q225SBEA", "NEWID"])
         self.assertEqual(len(out["series"]), 6)
         got = sorted(re.search(r"id=([A-Z0-9,]+)", u).group(1) for u in urls)
-        self.assertEqual(got, ["A191RL1Q225SBEA", "DFF,T10Y2Y", "NEWID", "UNRATE,CPIAUCSL"])
+        # the first group settles Python vs curl; once on curl, the rest go one series per request
+        # (FRED builds multi-series files slowly), in parallel
+        self.assertEqual(got, ["A191RL1Q225SBEA", "CPIAUCSL", "DFF,T10Y2Y", "NEWID", "UNRATE"])
 
     def test_carriage_return_line_endings(self):
         for nl in ("\r", "\r\n"):
@@ -527,7 +529,8 @@ class FredFallback(unittest.TestCase):
         with self.assertRaises(ts.Upstream) as cm:
             ts.fred(["DFF", "UNRATE", "CPIAUCSL"])
         self.assertIn("refusing connections", str(cm.exception))
-        self.assertEqual(len(calls), 1 + len(ts.CURL_VARIANTS))  # one combined attempt, no per-series retries
+        # Python, each curl variant, then Python once more as the last resort; no per-series retries
+        self.assertEqual(len(calls), 2 + len(ts.CURL_VARIANTS))
 
     def test_missing_series_fetched_one_at_a_time(self):
         def fake(url, *a, **k):

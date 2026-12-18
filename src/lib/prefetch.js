@@ -63,20 +63,28 @@ export function prefetchScreens() {
   ]);
 }
 
-/** The tabs of the security you're on, ahead of everything else. */
+/**
+ * The tabs of the security you're on, ahead of everything else. The two slow ones (insider trades
+ * and earnings history read many SEC documents: 3-9 s cold) start at once in their own lane rather
+ * than holding the queue's two slots, so the quick ones (financials, profile, filings) aren't stuck
+ * behind them.
+ */
+const slowStarted = new Set();
 export function prefetchSecurity(sym) {
   if (!isLive() || !sym) return;
   const t = getMeta(sym).type, enc = encodeURIComponent(sym);
-  // Ordered by need and by how long each takes cold (measured): earnings dates first (the chart's
-  // markers need them, and a heavy SEC filer takes up to ~8 s), the quick profile alongside, then
-  // insider trades (~3 s) so they're ready by the time the tab is opened, then the quick rest.
-  const tasks = t === 'EQUITY' ? [
-    [`earn:${sym}`, () => cachedApi(`/api/earnings?sym=${enc}`, 1800e3, 60000)],
-    [`prof:${sym}`, () => ensureProfile(sym)],
-    [`ins:${sym}`, () => cachedApi(`/api/insiders?sym=${enc}`, 3600e3, 90000)],
-    [`fin:${sym}`, () => ensureFin(sym)],
-    [`filings:${sym}`, () => cachedApi(`/api/filings?sym=${enc}`, 3600e3, 40000)],
-  ] : [[`prof:${sym}`, () => ensureProfile(sym)]];
+  if (t === 'EQUITY' && !slowStarted.has(sym)) {
+    slowStarted.add(sym);
+    cachedApi(`/api/earnings?sym=${enc}`, 1800e3, 60000).catch(() => {});
+    cachedApi(`/api/insiders?sym=${enc}`, 3600e3, 90000).catch(() => {});
+  }
+  const tasks = [[`prof:${sym}`, () => ensureProfile(sym)]];
+  if (t === 'EQUITY') {
+    tasks.push(
+      [`fin:${sym}`, () => ensureFin(sym)],
+      [`filings:${sym}`, () => cachedApi(`/api/filings?sym=${enc}`, 3600e3, 40000)],
+    );
+  }
   add(tasks, true);
 }
 

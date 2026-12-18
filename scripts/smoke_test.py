@@ -93,8 +93,10 @@ if news and news["items"]:
 check("release calendar (Fed, BLS, BEA)", "/api/calendar",
       lambda j: (need(len(j["events"]) > 0, "no events"), f"{len(j['events'])} events: " + ", ".join(f"{k} {sum(1 for e in j['events'] if e['kind'] == k)}" for k in ("FOMC", "CPI", "JOBS", "PCE", "GDP")) + (f" · unreadable: {', '.join(j['errors'])}" if j.get("errors") else ""))[1])
 check("Treasury curve", "/api/curve", lambda j: (need(len(j["rows"]) > 100, "short curve history"), f"{len(j['rows'])} days, latest {j['dates'][-1]}")[1])
-check("FRED economic data (CPI, unemployment)", "/api/fred?ids=CPIAUCSL,UNRATE",
-      lambda j: (need(all(k in j["series"] for k in ("CPIAUCSL", "UNRATE")), f"missing: {j.get('errors')}"), "both series, CPI through " + j["series"]["CPIAUCSL"]["dates"][-1])[1])
+# the same 14 series the Economy tab asks for, so this measures what the page actually gets
+ECO_IDS = "DFF,T10Y2Y,DFII10,T10YIE,CPIAUCSL,CPILFESL,PCEPILFE,UNRATE,PAYEMS,ICSA,A191RL1Q225SBEA,INDPRO,RSAFS,UMCSENT"
+check("FRED economic data (Economy tab's 14 series)", "/api/fred?ids=" + ECO_IDS,
+      lambda j: (need(len(j["series"]) >= 12, f"only {len(j['series'])}/14: {j.get('errors')}"), f"{len(j['series'])}/14 series, CPI through " + j["series"]["CPIAUCSL"]["dates"][-1])[1], timeout=180)
 check("SEC financial statements (AAPL)", "/api/fin?sym=AAPL", lambda j: (need(j.get("ttm"), "no TTM figures"), "TTM and annual statements present")[1])
 check("SEC filings (AAPL)", "/api/filings?sym=AAPL", lambda j: f"{len(j.get('filings') or j.get('rows') or [])} filings")
 check("insider trades (AAPL)", "/api/insiders?sym=AAPL", lambda j: f"{len(j.get('txs') or j.get('rows') or [])} transactions")

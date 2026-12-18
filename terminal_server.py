@@ -120,6 +120,11 @@ SYM_RE = re.compile(r"^[\^A-Za-z0-9.\-=_]{1,15}$")
 POOL = ThreadPoolExecutor(max_workers=6)
 # separate pool for the S&P 500 batch quotes, so they never wait behind (or block) work on POOL
 QPOOL = ThreadPoolExecutor(max_workers=10)
+# FRED single-series downloads (via curl): each takes FRED ~8-10 s to produce (measured cold), so the
+# Economy tab's 14 go out together, one round instead of three
+FREDPOOL = ThreadPoolExecutor(max_workers=14)
+# SEC documents (Form 4 filings, older filing pages): 5 at a time, well under SEC's 10 requests a second
+SECPOOL = ThreadPoolExecutor(max_workers=5)
 
 
 def log(*a):
@@ -1224,11 +1229,14 @@ def _cfg_set(key, val):
         pass
 
 
-# FRED refuses Python's HTTP client on some networks; once curl has worked, start with it next time
-# instead of waiting for Python's request to time out (about 12 seconds) on every restart
+# FRED often refuses Python's HTTP client but accepts curl (measured: Python times out, then curl
+# works), so curl goes first whenever it's installed (macOS, Linux and Windows 10+ include it),
+# with the connection type that worked last time; Python is the fallback without curl. Starting in
+# curl mode also skips the one-group probe, so all the series requests go out at once.
+import shutil as _shutil
 _saved = _cfg_get("fred_curl_variant")
-if _saved:
-    _FRED.update(curl=True, variant=_saved)
+if _saved or _shutil.which("curl"):
+    _FRED.update(curl=True, variant=_saved or "HTTP/1.1, curl identity")
 # Ways to call curl, most likely to be accepted first: a browser User-Agent on a non-browser
 # connection is what bot filters flag, so curl's own identity over HTTP/1.1 goes first.
 CURL_VARIANTS = (("HTTP/1.1, curl identity", True, None), ("HTTP/1.1, browser identity", True, UA),
@@ -1239,7 +1247,7 @@ FRED_REF = {"Referer": "https://fred.stlouisfed.org/", "Accept": "text/csv,text/
 def fred_get(url):
     if not _FRED["curl"]:
         try:
-            raw = http_get(url, FRED_REF, timeout=12, tries=1)
+            raw = http_get(url, FRED_REF, timeout=4, tries=1)  # FRED answers in about a second when it accepts Python
             if not raw.lstrip().startswith(b"<"):
                 return raw.decode("utf-8-sig", "replace")
         except (Upstream, NotFound) as e:
@@ -1262,6 +1270,13 @@ def fred_get(url):
             _FRED["variant"] = name
             _cfg_set("fred_curl_variant", name)
         return raw
+    try:  # curl was refused every way: Python's own client is the last thing to try
+        raw = http_get(url, FRED_REF, timeout=8, tries=1)
+        if not raw.lstrip().startswith(b"<"):
+            return raw.decode("utf-8-sig", "replace")
+        errs.append("python: got a web page")
+    except (Upstream, NotFound) as e:
+        errs.append(f"python: {e}")
     raise Upstream("FRED refused every connection type (" + "; ".join(errs) + ")")
 
 
@@ -1321,6 +1336,20 @@ def fred(ids):
                 log(f"FRED request for {','.join(fred_get_probe)} failed: {e}")
                 if "refused every connection type" in str(e):
                     raise Upstream("FRED is refusing connections from this computer right now; try again later")
+        if _FRED["curl"]:
+            # via curl FRED is slow to build multi-series files (about 45 s for the Economy tab's four
+            # frequency groups, measured cold), so ask for each series on its own, all at once
+            t1 = time.time()
+            todo = [i for i in ids if i not in out]
+            futs = [(sid, FREDPOOL.submit(fred_one, sid)) for sid in todo]
+            for sid, f in futs:
+                try:
+                    out[sid] = f.result()
+                except (Upstream, NotFound) as e:
+                    errors[sid] = str(e)
+            if todo:
+                log(f"FRED: {sum(1 for i in todo if i in out)}/{len(todo)} series one per request in {time.time() - t1:.1f}s")
+            groups = {}
         futs = [QPOOL.submit(group, g) for g in groups.values() if not all(i in out for i in g)]
         for f in futs:
             try:
@@ -1633,18 +1662,19 @@ def insiders(sym, limit=25):
         if not cik:
             raise NotFound(f"{sym} is not an SEC filer")
         r = (sec_submissions(cik).get("filings") or {}).get("recent") or {}
-        rows, n = [], 0
-        for form, fdate, accn, doc in zip(r.get("form", []), r.get("filingDate", []), r.get("accessionNumber", []), r.get("primaryDocument", [])):
-            if form != "4" or not doc:
-                continue
-            n += 1
-            if n > limit:
-                break
+        picks = [(fdate, accn, doc) for form, fdate, accn, doc in zip(r.get("form", []), r.get("filingDate", []), r.get("accessionNumber", []), r.get("primaryDocument", []))
+                 if form == "4" and doc][:limit]
+
+        def one(accn, doc):
             raw_doc = doc.split("/", 1)[1] if doc.startswith("xsl") and "/" in doc else doc
+            data = CACHE.get(("form4", accn), 30 * 86400, lambda: http_get(_doc_url(cik, accn, raw_doc), sec_headers()).decode("utf-8", "replace"))
+            return parse_form4(data.encode("utf-8"))
+        # the filings are independent: fetch them five at a time instead of one after another
+        futs = [(fdate, accn, SECPOOL.submit(one, accn, doc)) for fdate, accn, doc in picks]
+        rows = []
+        for fdate, accn, f in futs:
             try:
-                data = CACHE.get(("form4", accn), 30 * 86400,
-                                 lambda: http_get(_doc_url(cik, accn, raw_doc), sec_headers()).decode("utf-8", "replace"))
-                owner, role, txs = parse_form4(data.encode("utf-8"))
+                owner, role, txs = f.result()
             except (Upstream, NotFound, ET.ParseError) as e:
                 log(f"form 4 {accn}: {e}")
                 continue
@@ -2020,14 +2050,17 @@ def earnings_dates(sub):
     rows = _earn_rows(f.get("recent") or {})
     pages = sorted((x for x in f.get("files") or [] if x.get("name")), key=lambda x: x.get("filingTo") or "", reverse=True)
     cutoff = (dt.date.today() - dt.timedelta(days=int(EARN_YEARS * 365.25))).isoformat()
+    # only the pages needed to reach back ~10 years (each page lists its date range), fetched five at a time
+    need = []
     for pg in pages[:EARN_PAGES_MAX]:
+        need.append(pg)
+        if (pg.get("filingFrom") or "9999") < cutoff:
+            break
+    for pg, f in [(pg, SECPOOL.submit(sec_older_earnings, pg["name"])) for pg in need]:
         try:
-            rows += sec_older_earnings(pg["name"])
+            rows += f.result()
         except (Upstream, NotFound) as e:
             log(f"earnings: older SEC filings {pg['name']} unavailable ({e})")
-            break
-        if (pg.get("filingFrom") or "9999") < cutoff:
-            break  # far enough back
     out, seen = [], set()
     for e in sorted(rows, key=lambda x: x["date"]):
         if e["date"] not in seen:
