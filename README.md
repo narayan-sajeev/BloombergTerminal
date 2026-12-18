@@ -36,7 +36,8 @@ Some decisions that shaped it:
   of them are offered at all.
 - **Fast without paid data.** The opening security, the watchlist's prices (one batched quote) and
   the S&P 500 movers load together, so the page appears complete; histories and every other screen's
-  data then load in the background in order of what people open next. Live
+  data then load in the background in order of what people open next. The server gzips what it sends
+  (the page goes from about 400 KB to 135 KB) and keeps connections open between requests. Live
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
 - **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
@@ -77,7 +78,9 @@ The [live version](https://bloombergterminal.onrender.com) runs the same code on
 with a few differences:
 
 - **The first visit can take about a minute.** The server sleeps after 15 minutes without visitors and
-  wakes on the next visit.
+  wakes on the next visit. To avoid that, point a free uptime monitor (UptimeRobot, cron-job.org) at
+  `https://bloombergterminal.onrender.com/api/health` every 10 minutes; one always-on service fits
+  within Render's 750 free hours a month.
 - **The first load after waking is slower.** The cache resets whenever the server sleeps or restarts,
   so it downloads everything again.
 - **Screener fundamentals are refreshed daily.** Growth, margins, ROE and analyst data come from a

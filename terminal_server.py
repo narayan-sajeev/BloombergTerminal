@@ -655,6 +655,18 @@ def _save_unreadable(name, raw):
         return None
 
 
+_PAGE_GZ = {}
+
+
+def _gzip_page(data):
+    """The page is the same bytes on every visit: compress it once (at the highest level)."""
+    k = hashlib.sha1(data).hexdigest()
+    if k not in _PAGE_GZ:
+        _PAGE_GZ.clear()
+        _PAGE_GZ[k] = gzip.compress(data, 9)
+    return _PAGE_GZ[k]
+
+
 def agency_page(url, looks_ok, keep_as=None):
     """A government schedule page. Some of these sites (like FRED) refuse Python's HTTP client or
     non-browser clients, so curl is tried next with a few connection types, including one that
@@ -1181,6 +1193,30 @@ def curl_get(url, headers=None, timeout=25, http1=False, ua=UA):
 # FRED: Python's HTTPS client is often dropped by FRED's front end, so after the first refusal
 # every FRED request goes through curl. All series come in one request when possible.
 _FRED = {"curl": False, "variant": None, "lock": threading.Lock()}
+
+
+def _cfg_get(key):
+    try:
+        return json.loads(CONFIG_FILE.read_text() or "{}").get(key)
+    except (OSError, ValueError):
+        return None
+
+
+def _cfg_set(key, val):
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        cfg = json.loads(CONFIG_FILE.read_text() or "{}") if CONFIG_FILE.exists() else {}
+        cfg[key] = val
+        CONFIG_FILE.write_text(json.dumps(cfg, indent=2))
+    except (OSError, ValueError):
+        pass
+
+
+# FRED refuses Python's HTTP client on some networks; once curl has worked, start with it next time
+# instead of waiting for Python's request to time out (about 12 seconds) on every restart
+_saved = _cfg_get("fred_curl_variant")
+if _saved:
+    _FRED.update(curl=True, variant=_saved)
 # Ways to call curl, most likely to be accepted first: a browser User-Agent on a non-browser
 # connection is what bot filters flag, so curl's own identity over HTTP/1.1 goes first.
 CURL_VARIANTS = (("HTTP/1.1, curl identity", True, None), ("HTTP/1.1, browser identity", True, UA),
@@ -1212,6 +1248,7 @@ def fred_get(url):
         if _FRED["variant"] != name:
             log(f"FRED accepted curl with {name}")
             _FRED["variant"] = name
+            _cfg_set("fred_curl_variant", name)
         return raw
     raise Upstream("FRED refused every connection type (" + "; ".join(errs) + ")")
 
@@ -2412,14 +2449,25 @@ ICONS = {"/favicon.ico": (FAVICON_ICO, "image/x-icon"), "/apple-touch-icon.png":
 # --------------------------------------------------------------------------- HTTP server
 class Handler(BaseHTTPRequestHandler):
     server_version = f"MarketTerminal/{VERSION}"
+    # keep connections open between requests (every response sends Content-Length), so the page's
+    # dozens of small requests don't each pay for a new connection
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, *a):
         pass
 
     def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(clean(body), separators=(",", ":")).encode("utf-8")
+        # gzip text responses: price histories and the page shrink 4-6x, which matters most on the
+        # hosted version (over the internet) and on phones
+        zipped = len(data) > 1400 and ctype.startswith(("application/json", "text/")) and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if zipped:
+            data = _gzip_page(data) if ctype.startswith("text/html") else gzip.compress(data, 5)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("Access-Control-Allow-Origin", "*")
