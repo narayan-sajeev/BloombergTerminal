@@ -263,21 +263,21 @@ const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach(
  * other funds tracking the same theme.
  */
 function compSuggestions(syms, pr) {
-  const out = [], add = (sym, why) => { if (sym && !syms.includes(sym) && !out.some((x) => x[0] === sym)) out.push([sym, why]); };
+  const out = [], add = (sym, why, tip) => { if (sym && !syms.includes(sym) && !out.some((x) => x[0] === sym)) out.push([sym, why, tip || why]); };
   add(BENCH, 'S&P 500'); add('QQQ', 'Nasdaq-100');
   const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
   if (eq) {
     const u = S.universe && S.universe.holdings.find((h) => h.sym === eq), etf = u && SECTOR_ETFS.find((x) => x[1] === u.sector);
     if (pr && pr.peers) {
-      if (pr.sectorEtf) add(pr.sectorEtf, pr.sector || 'sector');
-      pr.peers.forEach((p) => add(p.sym, p.why === 'similar' ? 'similar stock' : `peer · ${p.why}`));
+      if (pr.sectorEtf) add(pr.sectorEtf, 'sector', `${pr.sector || 'Sector'} sector fund`);
+      pr.peers.forEach((p) => add(p.sym, p.why === 'similar' ? 'similar' : 'peer', p.why === 'similar' ? "Similar stock (Yahoo Finance)" : `Peer: same industry (${p.why})`));
     } else {
-      if (etf) add(etf[0], u.sector);
-      (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer'));
+      if (etf) add(etf[0], 'sector', `${u.sector} sector fund`);
+      (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer', `Peer: same sector (${u ? u.sector : ''})`));
     }
   }
   const fund = ETF_INFO[syms[0]] ? syms[0] : null; // only when comparing a fund (not when SPY is just the benchmark)
-  if (fund) for (const g of THEME_GROUPS) for (const [, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar fund'));
+  if (fund) for (const g of THEME_GROUPS) for (const [name, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar', `Another fund tracking ${name}`));
   return out.slice(0, 6);
 }
 
@@ -319,7 +319,7 @@ function CompPicker({ syms, onChange, onPick }) {
           onChange={(e) => setTxt(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') addSym(txt); e.stopPropagation(); }} title={`Type a ticker and press Enter (up to ${COMP_MAX})`} />
       ) : <span className="mut" title="Remove one to add another">{COMP_MAX} MAX</span>}
       {!!sugg.length && <span className="mut">ADD:</span>}
-      {sugg.map(([sym, why]) => <button key={sym} className="btn" onClick={() => addSym(sym)} title={`Add ${sym} (${why})`}>{sym} <span className="mut">{why}</span></button>)}
+      {sugg.map(([sym, why, tip]) => <button key={sym} className="btn" onClick={() => addSym(sym)} title={`Add ${sym}: ${tip}`}>{sym} <span className="mut">{why}</span></button>)}
     </div>
   );
 }
