@@ -38,12 +38,12 @@ Some decisions that shaped it:
   the S&P 500 movers load together, so the page appears complete; histories and every other screen's
   data then load in the background in order of what people open next. The server gzips what it sends
   (the page goes from about 400 KB to 135 KB) and keeps connections open between requests. The slowest
-  upstream sources (measured cold: FRED 5-25 s, the screener's fundamentals minutes, the release
+  upstream sources (measured cold: FRED 5 s with an API key, 10-25 s without, the screener's fundamentals minutes, the release
   calendar 2 s) start loading the moment the server starts, before any page asks; a page that asks
   while one is loading waits for that same fetch instead of starting another. Live
   quotes for what's on screen refresh every 5 seconds, batched 50 symbols to one upstream request
   and paused while the tab is hidden.
-- **Keyless and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
+- **Keyless (one optional free key) and honest about sources.** Yahoo Finance, SEC EDGAR, the U.S. Treasury, FRED, the
   Federal Reserve, BLS and BEA calendars (read live, so nothing needs updating by hand). Nothing is ever simulated or estimated, and a smoke test
   (`scripts/smoke_test.py`) checks every live source end to end.
 
@@ -135,7 +135,7 @@ Your watchlist and settings are saved in your own browser, so other visitors nev
 | S&P 500 constituents, weights, sectors | State Street SPY holdings file; falls back to iShares IVV, then to the Wikipedia member list weighted by Yahoo market caps | Share classes such as GOOGL/GOOG are merged. Missing sectors are filled in from iShares or Wikipedia |
 | Treasury curve | U.S. Treasury daily par yield curve | End of day, 1M to 30Y |
 | Economic release calendar | Federal Reserve FOMC calendar page, BLS release schedules (CPI, jobs report) and BEA's (GDP, PCE inflation) | Read live from the agencies' pages and kept 12 hours, so the dates never need updating. If the pages can't be read, the calendar simply doesn't appear |
-| Economic indicators | FRED (St. Louis Fed) public CSV | No key needed. Fetched with your system `curl`, because FRED refuses Python's HTTP client; series are grouped by frequency so FRED doesn't convert them |
+| Economic indicators | FRED (St. Louis Fed): the official API with a free key, otherwise the public CSV downloads | With a key: about 5 s for all 14 series, refreshed hourly and right after each release. Without one: no setup, fetched with your system `curl` (FRED refuses Python's HTTP client), refreshed every 6 hours, and paused for 30 minutes if FRED refuses a request |
 | Financial statements, filings, insider trades | SEC EDGAR (XBRL company facts, submissions, Form 4) | U.S. filers only |
 | Earnings release dates (chart markers) | SEC EDGAR 8-K filings reporting Item 2.02 (Results of Operations), with Yahoo's EPS actual vs estimate for the last four quarters | Before the open / after the close comes from the filing's acceptance time. Older filing pages are read too (up to 12), since heavy filers such as banks list under a year of filings in the main feed; those pages are kept on disk for a month |
 | Movers and the earnings calendar | Yahoo Finance batch quote for the S&P 500 (the screener's request, with volume and next earnings date) | Refreshed every 30 s; S&P 500 only, so leveraged ETFs don't crowd the lists |
@@ -370,7 +370,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 | SEC views are empty / HTTP 403 | The SEC needs a name and email. Check the `SEC EDGAR identity` line at startup; set `SEC_USER_AGENT` or edit `~/.market-terminal/config.json`, then restart. |
 | `universe source … failed` at startup | One S&P 500 weights source is blocked or changed; the next one is tried automatically. Only if all three fail does the terminal use its built-in snapshot. |
 | Analysts, Ownership or fund profile empty | Yahoo didn't issue a session token. The log line `Yahoo session token unavailable (…)` shows what Yahoo answered at each step; the server waits a minute, then tries again. Restarting also fetches a new token. |
-| Economy tab says FRED unavailable | The server switches to your system `curl` automatically; the log shows `FRED accepted curl with …` when it works. If it says FRED is refusing connections, run `curl -sS --http1.1 "https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE" \| head -3`: if that prints data, restart the server; if not, FRED is down or blocking your network, so try later. |
+| Economy tab says FRED unavailable | The simplest fix is a free FRED API key (see Quick start), which avoids the download pages entirely. Without one, the server uses your system `curl` automatically; if it says FRED is refusing connections, FRED is down or blocking your network for now, so try later. |
 | Live version takes about a minute to open | Normal: the server sleeps after 15 minutes without visitors and wakes on the next visit. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. It's retried automatically; reload the page later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Quotes resume on their own; wait a minute or reload the page. |
