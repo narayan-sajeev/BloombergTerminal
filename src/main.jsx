@@ -122,7 +122,11 @@ function SecurityScreen({ sym, tab, setTab, tick, tf, setTf, gpOpt, setGpOpt, on
         <span className="w b">{fx(q.last, dp)}</span><span className={cls(q.chg)}>{fsg(q.chg, dp)} ({fpct(q.pct)})</span>
         <span className="mut">{m.type}{m.exch ? ' · ' + m.exch : ''}</span>
         <span className="sp" />
-        <button className="btn" title="Compare with the S&P 500 (funds: with similar funds). In Compare you can add, remove or swap tickers." onClick={() => onCmd(compareWith)}>COMPARE ▸</button>
+        {/* the way into Compare: styled as the header's main action, and saying what it compares against */}
+        <button className="btn cmp-cta" title={ETF_INFO[sym]
+          ? 'Compare with similar funds: returns, risk, growth of $10K, drawdowns, holdings overlap and more. Add up to six tickers.'
+          : 'Compare with the S&P 500: returns, risk, beta, growth of $10K, drawdowns, valuation and more. Add peers or swap the benchmark, up to six tickers.'}
+          onClick={() => onCmd(compareWith)}>⇄ COMPARE <span>{ETF_INFO[sym] ? 'SIMILAR FUNDS' : 'VS S&P 500'}</span> ▸</button>
         <button className={'btn' + (watching ? ' on' : '')} title={watching ? 'In your watchlist: click to remove' : 'Add to MY LIST at the top of the watchlist'} onClick={() => onCmd(`WATCH ${watching ? 'DEL' : 'ADD'} ${sym}`)}>{watching ? '✓ WATCHING' : '+ WATCH'}</button>
       </div>
       <Tabs tabs={tabs} val={t} set={setTab} />
@@ -590,7 +594,7 @@ function Help({ go }) {
   const row = (f) => <tr key={f[0]} className="click" onClick={() => go(f[3])} title={`Run: ${f[3]}`}><td className="l amb" style={{ width: 280, whiteSpace: 'normal' }}>{f[1]}</td><td className="l dim" style={{ whiteSpace: 'normal' }}>{f[2]}</td><td className="w">{f[3]}</td></tr>;
   return (
     <>
-      <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the buttons at the top: the current security, MARKETS (stocks), MACRO (rates, currencies, commodities, crypto, economy) and ETFS. COMPARE opens from COMPARE ▸ on a security, from ticked rows on ETFS, or with COMP VOO QQQ. Each screen has tabs. Click any row in a table to open that security.</p>
+      <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the buttons at the top: the current security, MARKETS (stocks), MACRO (rates, currencies, commodities, crypto, economy) and ETFS. COMPARE opens from the amber ⇄ COMPARE button on a security, from ticked rows on ETFS, or with COMP VOO QQQ. Each screen has tabs. Click any row in a table to open that security.</p>
       <h3>SCREENS</h3>
       <div className="tsc"><table className="t"><tbody>{FUNCS.filter((f) => f[4] === 'SCREENS').map(row)}</tbody></table></div>
       <h3>OPTIONAL SHORTCUTS</h3>

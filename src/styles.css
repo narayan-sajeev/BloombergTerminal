@@ -314,6 +314,7 @@ select.inp{height:20px;color:var(--yl)}
   .seg::-webkit-scrollbar{display:none}
   .seg>.btn{flex:none}
   .mo-cards{grid-template-columns:minmax(0,1fr)}
+  .btn.cmp-cta span{display:none}
   .mo-tenors{gap:12px}
   .mo-curve{grid-template-columns:minmax(0,1fr) auto}
   .mo-curve>.mo-shape{width:110px}
@@ -345,3 +346,7 @@ select.inp{height:20px;color:var(--yl)}
 .offline .btn{height:28px;padding:0 16px;margin-top:6px}
 /* Screener: the columns that define the selected preset */
 .t th.scr-hot{color:var(--yl);border-bottom:1px solid var(--yl)}
+/* the security header's COMPARE button: the one amber-outlined action, so it reads as the main way in */
+.btn.cmp-cta{border-color:var(--am);color:var(--am);font-weight:700;background:#1a1206;padding:0 9px}
+.btn.cmp-cta span{color:#c9a46a;font-weight:400}
+.btn.cmp-cta:hover{background:var(--am);color:#000}.btn.cmp-cta:hover span{color:#000}
