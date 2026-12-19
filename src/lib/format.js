@@ -72,7 +72,9 @@ export function sessionInfo(d = new Date()) {
     if (now >= start && now < end) return { open: true, todayBar: true, elapsed: Math.round((now - start) / 60), len, known: true };
     // after today's session: today has a full bar; before it (or a holiday, when the period is the next session): no bar yet
     if (sameDay && now >= end) return { open: false, todayBar: true, elapsed: len, len, known: true };
-    return { open: false, todayBar: false, elapsed: len, len, known: true, next: start };
+    // before today's session, or a holiday when Yahoo already shows the next one: that start is upcoming.
+    // On a weekend Yahoo can still show the last session (already over): closed, with no "next" time.
+    return { open: false, todayBar: false, elapsed: len, len, known: true, next: start > now ? start : null };
   }
   const p = nyParts(d);
   const weekday = p.wd !== 'Sat' && p.wd !== 'Sun';

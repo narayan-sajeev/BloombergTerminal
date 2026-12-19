@@ -590,12 +590,13 @@ class UniverseSources(unittest.TestCase):
                 {"sym": "XOM", "weight": 1, "sector": "Energy"}, {"sym": "CVX", "weight": 0.7, "sector": "Energy"}]
         ts.universe = lambda: {"holdings": hold}
         orig_sim = ts.yahoo_similar
-        ts.yahoo_similar = lambda sym, limit=4: ["TSM", "ASML"] if sym == "NVDA" else []
+        ts.yahoo_similar = lambda sym, limit=4: ["TSLA", "TSM", "ASML"] if sym == "NVDA" else []
+        hold.append({"sym": "TSLA", "weight": 2.5, "sector": "Consumer Discretionary"})
         ts.sub_industries = lambda: {"NVDA": "Semiconductors", "AVGO": "Semiconductors", "AMD": "Semiconductors", "AAPL": "Technology Hardware",
                                      "XOM": "Integrated Oil & Gas", "CVX": "Integrated Oil & Gas"}
         try:
             n = ts.peers("NVDA")
-            self.assertEqual([p["sym"] for p in n["peers"]], ["AVGO", "AMD", "TSM", "ASML"])  # its industry, closest in size, then Yahoo's similar (outside the index too)
+            self.assertEqual([p["sym"] for p in n["peers"]], ["AVGO", "AMD", "TSM", "ASML"])  # its industry, closest in size, then Yahoo's similar (outside the index too); TSLA (another sector) left out
             self.assertEqual(n["sectorEtf"], "XLK")
             x = ts.peers("XOM")
             self.assertEqual([p["sym"] for p in x["peers"]], ["CVX"])  # one in the sub-industry; no other energy names to widen to

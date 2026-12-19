@@ -117,6 +117,10 @@ test('market session uses Yahoo\'s real hours: holidays closed, half days shorte
   setMarketHours({ start: Date.parse('2026-12-28T14:30:00Z') / 1000, end: Date.parse('2026-12-28T21:00:00Z') / 1000 });
   s = sessionInfo(at('2026-12-25T16:00:00Z'));
   assert.equal(s.open, false); assert.equal(s.todayBar, false); assert.ok(s.next);
+  // a Saturday, with Yahoo still showing Friday's session: closed, and no 'next session' in the past
+  setMarketHours({ start: Date.parse('2026-12-18T14:30:00Z') / 1000, end: Date.parse('2026-12-18T21:00:00Z') / 1000 });
+  s = sessionInfo(at('2026-12-19T16:00:00Z'));
+  assert.equal(s.open, false); assert.equal(s.next, null);
   setMarketHours(null);
   s = sessionInfo(at('2026-12-25T16:00:00Z')); // no data: the weekday rule (wrongly open on a holiday, as before)
   assert.equal(s.len, 390);

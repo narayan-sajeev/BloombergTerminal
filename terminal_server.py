@@ -853,9 +853,15 @@ def peers(sym):
                         break
                     if all(h["sym"] != o["sym"] for o in out):
                         out.append({"sym": h["sym"], "why": me.get("sector") or "sector"})
-            for x in sim:  # Yahoo's similar stocks, including ones outside the S&P 500
+            # Yahoo's similar stocks ("viewers also looked at"), including ones outside the S&P 500. An S&P 500
+            # name in another sector (TSLA for NVDA) is a popular pick rather than a peer, so it's left out;
+            # names outside the index (TSM, ASML) are kept, since their sector isn't known here
+            sector_of = {h["sym"]: h.get("sector") for h in hold}
+            for x in sim:
                 if len(out) >= 5:
                     break
+                if x in sector_of and sector_of[x] != me.get("sector"):
+                    continue
                 if all(x != o["sym"] for o in out):
                     out.append({"sym": x, "why": "similar"})
             return {"sym": sym, "peers": out, "basis": "same sub-industry, closest in size; Yahoo similar stocks",
@@ -867,7 +873,7 @@ def peers(sym):
         except (Upstream, NotFound, ValueError):
             pass
         return {"sym": sym, "peers": out, "basis": "Yahoo similar stocks", "sectorEtf": SECTOR_SPDR.get((sector or "").lower()), "sector": sector}
-    return CACHE.get(("peers2", sym), 24 * 3600, load)  # peers2: closest in size, plus Yahoo similar
+    return CACHE.get(("peers3", sym), 24 * 3600, load)  # peers3: Yahoo similar kept to the same sector
 
 
 # --------------------------------------------------------------------------- article excerpts
