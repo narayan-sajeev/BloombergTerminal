@@ -354,6 +354,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 | Live version takes about a minute to open | Normal: the server sleeps after 15 minutes without visitors and wakes on the next visit. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. It's retried automatically; reload the page later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Quotes resume on their own; wait a minute or reload the page. |
+| Economy tab shows an old copy; the server log says FRED refused a request (HTTP 403) | FRED's bot protection has temporarily flagged your address (often after many requests in a short time, such as repeated cold-start tests). The server leaves FRED alone for 30 minutes, keeps serving the last good copy, then tries again on its own; usually it clears within an hour. |
 
 All data is for information only and is not investment advice.
 

@@ -122,7 +122,7 @@ POOL = ThreadPoolExecutor(max_workers=6)
 QPOOL = ThreadPoolExecutor(max_workers=10)
 # FRED single-series downloads (via curl): each takes FRED ~8-10 s to produce (measured cold), so the
 # Economy tab's 14 go out together, one round instead of three
-FREDPOOL = ThreadPoolExecutor(max_workers=14)
+FREDPOOL = ThreadPoolExecutor(max_workers=4)  # polite: 14 at once was enough for FRED to start refusing (403)
 # SEC documents (Form 4 filings, older filing pages): 5 at a time, well under SEC's 10 requests a second
 SECPOOL = ThreadPoolExecutor(max_workers=5)
 
@@ -417,6 +417,11 @@ def history(sym, rng="10y"):
         bars, mo = to_bars(res), meta_out(res.get("meta") or {})
         if not bars:
             raise NotFound(f"No price history for {sym}")
+        first_trade = (res.get("meta") or {}).get("firstTradeDate")
+        if rng in ("10y", "max") and len(bars) < 5 and isinstance(first_trade, (int, float)) and time.time() - first_trade > 30 * 86400:
+            # e.g. a futures contract that has traded for decades coming back with one bar: Yahoo sent an
+            # incomplete answer; fail (and so don't cache it) so the next request tries again
+            raise Upstream(f"Yahoo returned an incomplete history for {sym} ({len(bars)} bars); will retry")
         p = mo["price"]
         if p and mo["date"]:
             last = bars[-1]
@@ -1346,7 +1351,16 @@ CURL_VARIANTS = (("HTTP/1.1, curl identity", True, None), ("HTTP/1.1, browser id
 FRED_REF = {"Referer": "https://fred.stlouisfed.org/", "Accept": "text/csv,text/plain,*/*"}
 
 
+class FredRefused(Upstream):
+    """FRED answered 403: it's refusing this address for now."""
+
+
+FRED_PAUSE = 30 * 60  # after FRED refuses us, leave it alone this long (the last good copy is served)
+
+
 def fred_get(url):
+    if time.time() < _FRED.get("pause_until", 0):
+        raise FredRefused("FRED refused recent requests; pausing until " + time.strftime("%H:%M", time.localtime(_FRED["pause_until"])))
     if not _FRED["curl"]:
         try:
             raw = http_get(url, FRED_REF, timeout=4, tries=1)  # FRED answers in about a second when it accepts Python
@@ -1363,6 +1377,12 @@ def fred_get(url):
             raw = curl_get(url, {"Accept": "text/csv,text/plain,*/*"}, timeout=20, http1=http1, ua=ua).decode("utf-8-sig", "replace")
         except Upstream as e:
             errs.append(f"{name}: {e}")
+            if "HTTP 403" in str(e):  # refused outright: other connection types won't help, and retrying prolongs a block
+                with _FRED["lock"]:
+                    if time.time() >= _FRED.get("pause_until", 0):
+                        _FRED["pause_until"] = time.time() + FRED_PAUSE
+                        log(f"FRED refused a request (HTTP 403); leaving it alone for {FRED_PAUSE // 60} minutes and serving the last good copy")
+                raise FredRefused("FRED refused the request (HTTP 403)")
             continue
         if raw.lstrip().startswith("<"):
             errs.append(f"{name}: got a web page")
@@ -1391,7 +1411,6 @@ def fred_one(sid):
     start, errs = fred_start(), []
     for url, parse in (
         ("https://fred.stlouisfed.org/graph/fredgraph.csv?" + urllib.parse.urlencode({"id": sid, "cosd": start}), parse_fred_csv),
-        (f"https://fred.stlouisfed.org/series/{sid}/downloaddata/{sid}.csv", parse_fred_csv),
         (f"https://fred.stlouisfed.org/data/{sid}.txt", parse_fred_txt),
     ):
         try:
@@ -1404,6 +1423,8 @@ def fred_one(sid):
                 keep = [k for k, d in enumerate(dates) if d >= start]
                 return {"id": sid, "dates": [dates[k] for k in keep], "values": [vals[k] for k in keep]}
             errs.append("no rows")
+        except FredRefused:
+            raise
         except (Upstream, NotFound) as e:
             errs.append(str(e))
     raise Upstream(f"{sid}: " + " / ".join(errs))

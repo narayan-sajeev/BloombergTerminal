@@ -287,6 +287,26 @@ class VisitorLimitsTest(unittest.TestCase):
         self.assertTrue(lim.allow("2.2.2.2", ["NEW1"], now=t + 60))
 
 
+class FredBackoff(unittest.TestCase):
+    def test_403_pauses_fred_instead_of_retrying(self):
+        calls, orig = [], (ts.curl_get, dict(ts._FRED))
+        def refused(url, headers=None, timeout=25, http1=False, ua=None):
+            calls.append(url)
+            raise ts.Upstream("HTTP 403 via curl")
+        ts.curl_get = refused
+        ts._FRED.update(curl=True, variant=None, pause_until=0)
+        try:
+            with self.assertRaises(ts.FredRefused):
+                ts.fred_one("DFF")
+            self.assertEqual(len(calls), 1)  # one refusal and it stops: no other addresses or connection types
+            with self.assertRaises(ts.FredRefused):
+                ts.fred_one("UNRATE")
+            self.assertEqual(len(calls), 1)  # paused: no request at all
+        finally:
+            ts.curl_get = orig[0]
+            ts._FRED.clear(); ts._FRED.update(orig[1])
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))
