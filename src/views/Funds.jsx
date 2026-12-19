@@ -322,9 +322,11 @@ function compSuggestions(syms, pr) {
   return out.slice(0, 5);
 }
 
-/** Compare's two-column sections (profile | risk, …) need about 75px per ticker: with four or more
- *  they stack into one column instead of squeezing, so tables never overlap. */
-const cmpCols = (n) => ({ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${Math.max(380, 240 + 75 * n)}px), 1fr))` }); // min(100%…): one column on a phone
+/** Compare's two-column sections (profile | risk, …) sit side by side only when each half fits its
+ *  widest table: the row labels (~200px) plus ~105px per ticker (profile values such as "Consumer
+ *  Defensive" or "$767.3B" are the longest). Otherwise they stack into one full-width column, so no
+ *  table is ever squeezed or cut off. */
+const cmpCols = (n) => ({ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${200 + 105 * n}px), 1fr))` }); // min(100%…): one column on a phone
 
 /** Up to six side by side: enough for a real comparison, and every table, chart legend and colour
  *  stays readable (six distinct line colours, six value columns). */
