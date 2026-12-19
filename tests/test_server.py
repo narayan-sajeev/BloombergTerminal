@@ -482,17 +482,20 @@ class UniverseSources(unittest.TestCase):
                 {"sym": "AVGO", "weight": 2, "sector": "Information Technology"}, {"sym": "AMD", "weight": 0.5, "sector": "Information Technology"},
                 {"sym": "XOM", "weight": 1, "sector": "Energy"}, {"sym": "CVX", "weight": 0.7, "sector": "Energy"}]
         ts.universe = lambda: {"holdings": hold}
+        orig_sim = ts.yahoo_similar
+        ts.yahoo_similar = lambda sym, limit=4: ["TSM", "ASML"] if sym == "NVDA" else []
         ts.sub_industries = lambda: {"NVDA": "Semiconductors", "AVGO": "Semiconductors", "AMD": "Semiconductors", "AAPL": "Technology Hardware",
                                      "XOM": "Integrated Oil & Gas", "CVX": "Integrated Oil & Gas"}
         try:
             n = ts.peers("NVDA")
-            self.assertEqual([p["sym"] for p in n["peers"]], ["AVGO", "AMD"])  # its industry, not just the biggest tech names
+            self.assertEqual([p["sym"] for p in n["peers"]], ["AVGO", "AMD", "TSM", "ASML"])  # its industry, closest in size, then Yahoo's similar (outside the index too)
             self.assertEqual(n["sectorEtf"], "XLK")
             x = ts.peers("XOM")
             self.assertEqual([p["sym"] for p in x["peers"]], ["CVX"])  # one in the sub-industry; no other energy names to widen to
             self.assertEqual(x["sectorEtf"], "XLE")
         finally:
             ts.universe, ts.sub_industries, ts.CACHE = orig
+            ts.yahoo_similar = orig_sim
 
     def test_wiki_sub_industry_column(self):
         row = lambda t: f'<tr><td>{t}</td><td>Co</td><td>Information Technology</td><td>Semiconductors</td></tr>'

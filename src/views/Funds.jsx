@@ -257,28 +257,69 @@ const TR_KEYS = ['1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y', '10Y', '15Y', '20Y',
 const bestIdx = (vals, dir) => { if (!dir) return -1; let bi = -1; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) return; if (bi < 0 || (dir > 0 ? v > vals[bi] : v < vals[bi])) bi = i; }); return vals.filter((v) => v != null).length > 1 ? bi : -1; };
 
 /**
- * What else to compare against, one click each: the S&P 500, the Nasdaq-100, a stock's sector fund
- * and its peers (from the server: same GICS sub-industry for S&P 500 members, Yahoo's similar stocks
- * otherwise; without the server, the largest same-sector S&P 500 companies), or for a fund the
- * other funds tracking the same theme.
+ * Weekly-return correlation between two funds over the last 3 years (from the dividend-adjusted
+ * weekly closes the ETF screen loads), or null with fewer than a year of overlapping weeks.
+ */
+function corr3y(a, b) {
+  const A = S.long[a], B = S.long[b];
+  if (!A || !B || !A.pts || !B.pts) return null;
+  const cut = new Date(Date.now() - 3 * 365.25 * 864e5).toISOString().slice(0, 10);
+  const mb = new Map(B.pts.filter((p) => p.t >= cut).map((p) => [p.t, p.v]));
+  const pa = A.pts.filter((p) => p.t >= cut && mb.has(p.t));
+  if (pa.length < 53) return null;
+  const ra = [], rb = [];
+  for (let i = 1; i < pa.length; i++) {
+    ra.push(pa[i].v / pa[i - 1].v - 1);
+    rb.push(mb.get(pa[i].t) / mb.get(pa[i - 1].t) - 1);
+  }
+  return pearson(ra, rb);
+}
+
+/**
+ * What else to compare against, one click each, most relevant first:
+ *  - a stock: its peers (same sub-industry, closest in size, then Yahoo's similar stocks, which can
+ *    be outside the S&P 500), then its sector fund;
+ *  - a fund: the funds that move most like it (3-year weekly correlation), at most one per theme so
+ *    the choices differ (QQQM: QQQ, a growth fund, a tech fund…), or same-theme funds before the
+ *    histories load;
+ *  - the S&P 500 last, and only when no broad U.S. benchmark is in the comparison yet.
  */
 function compSuggestions(syms, pr) {
   const out = [], add = (sym, why, tip) => { if (sym && !syms.includes(sym) && !out.some((x) => x[0] === sym)) out.push([sym, why, tip || why]); };
-  add(BENCH, 'S&P 500'); add('QQQ', 'Nasdaq-100');
-  const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
-  if (eq) {
+  const eq = syms.find((s) => getMeta(s).type === 'EQUITY'), fund = ETF_INFO[syms[0]] ? syms[0] : null;
+  if (eq && !fund) {
     const u = S.universe && S.universe.holdings.find((h) => h.sym === eq), etf = u && SECTOR_ETFS.find((x) => x[1] === u.sector);
     if (pr && pr.peers) {
+      // a mix: the two closest same-industry peers, one of Yahoo's similar stocks (often outside the
+      // S&P 500), the sector fund, then the rest
+      const ind = pr.peers.filter((p) => p.why !== 'similar'), simi = pr.peers.filter((p) => p.why === 'similar');
+      const peer = (p) => add(p.sym, 'peer', `Peer of ${eq}: same industry (${p.why}), close in size`);
+      const like = (p) => add(p.sym, 'similar', `Similar stock to ${eq} (Yahoo Finance)`);
+      ind.slice(0, 2).forEach(peer); simi.slice(0, 1).forEach(like);
       if (pr.sectorEtf) add(pr.sectorEtf, 'sector', `${pr.sector || 'Sector'} sector fund`);
-      pr.peers.forEach((p) => add(p.sym, p.why === 'similar' ? 'similar' : 'peer', p.why === 'similar' ? "Similar stock (Yahoo Finance)" : `Peer: same industry (${p.why})`));
+      ind.slice(2).forEach(peer); simi.slice(1).forEach(like);
     } else {
+      (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer', `Peer of ${eq}: same sector (${u ? u.sector : ''})`));
       if (etf) add(etf[0], 'sector', `${u.sector} sector fund`);
-      (peersOf(eq, 4) || []).slice(1, 3).forEach((p) => add(p, 'peer', `Peer: same sector (${u ? u.sector : ''})`));
     }
   }
-  const fund = ETF_INFO[syms[0]] ? syms[0] : null; // only when comparing a fund (not when SPY is just the benchmark)
-  if (fund) for (const g of THEME_GROUPS) for (const [name, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar', `Another fund tracking ${name}`));
-  return out.slice(0, 6);
+  if (fund) {
+    const ranked = ETF_ALL.filter((x) => x !== fund && !syms.includes(x)).map((x) => ({ x, c: corr3y(fund, x) }))
+      .filter((r) => r.c != null && r.c > 0.6).sort((a, b) => b.c - a.c);
+    const themes = new Set(syms.map((x) => ETF_INFO[x] && ETF_INFO[x].theme).filter(Boolean));
+    for (const r of ranked) {
+      const th = ETF_INFO[r.x].theme;
+      if (themes.has(th) && r.x !== ranked[0].x) continue; // one per theme, so the suggestions differ
+      themes.add(th);
+      add(r.x, 'similar', `Moves closely with ${fund}: ${r.c.toFixed(2)} correlation of weekly returns over 3 years (${th})`);
+      if (out.length >= 3) break;
+    }
+    if (!out.length) for (const g of THEME_GROUPS) for (const [name, list] of g.themes) if (list.includes(fund)) list.forEach((x) => add(x, 'similar', `Another fund tracking ${name}`));
+  }
+  const broad = ['SPY', 'VOO', 'IVV', 'SPYM', 'VTI', 'ITOT', 'SCHB', '^GSPC'];
+  // no broad benchmark yet: the S&P 500 always gets one of the (up to four) visible slots
+  if (!syms.some((x) => broad.includes(x)) && !out.some((x) => x[0] === BENCH)) out.splice(Math.min(3, out.length), 0, [BENCH, 'S&P 500', 'The S&P 500, the standard U.S. benchmark']);
+  return out.slice(0, 5);
 }
 
 /** Compare's two-column sections (profile | risk, …) need about 75px per ticker: with four or more
@@ -299,6 +340,10 @@ function CompPicker({ syms, onChange, onPick }) {
   const room = COMP_MAX - syms.length;
   const eq = syms.find((s) => getMeta(s).type === 'EQUITY');
   const pr = useAsync(() => (eq && isLive() ? cachedApi('/api/peers?sym=' + encodeURIComponent(eq), 86400e3, 30000) : null), [eq]);
+  // comparing a fund: load every ETF's weekly history once (cached), so its closest matches can be ranked
+  const fund0 = ETF_INFO[syms[0]] ? syms[0] : null;
+  const fl = useAsync(() => (fund0 && isLive() ? ensureLong([...new Set([fund0, ...ETF_ALL])]).then(() => true) : null), [fund0]);
+  void fl;
   const sugg = room > 0 ? compSuggestions(syms, pr.data).slice(0, Math.min(4, room)) : [];
   const nameLen = syms.length <= 2 ? 24 : syms.length <= 4 ? 12 : 0;
   const addSym = (x) => { const t = String(x || '').trim().toUpperCase(); setTxt(''); if (t && !syms.includes(t) && syms.length < COMP_MAX) onChange([...syms, t]); };

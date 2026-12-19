@@ -786,44 +786,62 @@ def sub_industries():
     return CACHE.get(("subind",), 24 * 3600, load)
 
 
+def yahoo_similar(sym, limit=4):
+    """Yahoo's similar stocks for a ticker, companies only (no funds); [] if unavailable."""
+    try:
+        j = get_json(f"https://query2.finance.yahoo.com/v6/finance/recommendationsbysymbol/{urllib.parse.quote(sym)}")
+    except (Upstream, NotFound):
+        return []
+    rec = [r.get("symbol") for r in ((j.get("finance") or {}).get("result") or [{}])[0].get("recommendedSymbols") or [] if r.get("symbol")]
+    kinds = {}
+    if rec:
+        try:
+            url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(rec[:10]), safe=",")
+            kinds = {q.get("symbol"): q.get("quoteType") for q in (yahoo_auth_json(url).get("quoteResponse") or {}).get("result") or []}
+        except (Upstream, NotFound):
+            pass
+    return [x for x in rec if kinds.get(x, "EQUITY") == "EQUITY" and x != sym][:limit]
+
+
 def peers(sym):
+    """Companies to compare a stock with. S&P 500 members: the same GICS sub-industry, closest in size
+    first (index weight is proportional to market cap), widening to the sector if the sub-industry is
+    small; then Yahoo's similar stocks, which also reach companies outside the index (TSM, ASML for
+    a chipmaker). Anything else: Yahoo's similar stocks."""
     def load():
         hold = universe().get("holdings") or []
         me = next((h for h in hold if h["sym"] == sym), None)
+        sim = yahoo_similar(sym)
         if me:
             try:
                 subs = sub_industries()
             except (Upstream, NotFound):
                 subs = {}
-            mine = subs.get(sym)
-            same = [h["sym"] for h in sorted(hold, key=lambda h: -(h.get("weight") or 0)) if h["sym"] != sym and mine and subs.get(h["sym"]) == mine]
-            out = [{"sym": x, "why": mine} for x in same[:3]]
-            if len(out) < 2:  # a small sub-industry: widen to the sector
-                for h in sorted(hold, key=lambda h: -(h.get("weight") or 0)):
+            mine, w0 = subs.get(sym), max(me.get("weight") or 0, 1e-6)
+            near = lambda h: abs(math.log(max(h.get("weight") or 0, 1e-6) / w0))  # size distance
+            same = sorted([h for h in hold if h["sym"] != sym and mine and subs.get(h["sym"]) == mine], key=near)
+            out = [{"sym": h["sym"], "why": mine} for h in same[:3]]
+            if len(out) < 2:  # a small sub-industry: widen to the sector, still closest in size
+                for h in sorted([h for h in hold if h["sym"] != sym and h.get("sector") == me.get("sector")], key=near):
                     if len(out) >= 3:
                         break
-                    if h["sym"] != sym and h.get("sector") == me.get("sector") and h["sym"] not in same:
+                    if all(h["sym"] != o["sym"] for o in out):
                         out.append({"sym": h["sym"], "why": me.get("sector") or "sector"})
-            return {"sym": sym, "peers": out, "basis": "S&P 500, same sub-industry" if mine else "S&P 500, same sector",
+            for x in sim:  # Yahoo's similar stocks, including ones outside the S&P 500
+                if len(out) >= 5:
+                    break
+                if all(x != o["sym"] for o in out):
+                    out.append({"sym": x, "why": "similar"})
+            return {"sym": sym, "peers": out, "basis": "same sub-industry, closest in size; Yahoo similar stocks",
                     "sectorEtf": SECTOR_SPDR.get((me.get("sector") or "").lower()), "sector": me.get("sector")}
-        # not in the S&P 500: Yahoo's similar stocks, kept to companies (no funds)
-        j = get_json(f"https://query2.finance.yahoo.com/v6/finance/recommendationsbysymbol/{urllib.parse.quote(sym)}")
-        rec = [r.get("symbol") for r in ((j.get("finance") or {}).get("result") or [{}])[0].get("recommendedSymbols") or [] if r.get("symbol")]
-        kinds = {}
-        if rec:
-            try:
-                url = "https://query2.finance.yahoo.com/v7/finance/quote?symbols=" + urllib.parse.quote(",".join(rec[:10]), safe=",")
-                kinds = {q.get("symbol"): q.get("quoteType") for q in (yahoo_auth_json(url).get("quoteResponse") or {}).get("result") or []}
-            except (Upstream, NotFound):
-                pass
-        out = [{"sym": x, "why": "similar"} for x in rec if kinds.get(x, "EQUITY") == "EQUITY" and x != sym][:3]
+        out = [{"sym": x, "why": "similar"} for x in sim[:4]]
         sector = None
         try:
             sector = ((profile(sym, "EQUITY") or {}).get("about") or {}).get("sector")
         except (Upstream, NotFound, ValueError):
             pass
         return {"sym": sym, "peers": out, "basis": "Yahoo similar stocks", "sectorEtf": SECTOR_SPDR.get((sector or "").lower()), "sector": sector}
-    return CACHE.get(("peers", sym), 24 * 3600, load)
+    return CACHE.get(("peers2", sym), 24 * 3600, load)  # peers2: closest in size, plus Yahoo similar
 
 
 # --------------------------------------------------------------------------- article excerpts
