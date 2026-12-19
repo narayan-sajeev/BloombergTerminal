@@ -382,6 +382,18 @@ class IncompleteHistory(unittest.TestCase):
             ts.INCOMPLETE.clear(); ts.INCOMPLETE.update(orig[2])
 
 
+class ReleaseWatch(unittest.TestCase):
+    def test_checks_after_releases(self):
+        ev = [{"date": "2027-01-13", "time": "08:30", "kind": "CPI"}, {"date": "2027-01-27", "time": "14:00", "kind": "FOMC"}]
+        at = lambda hhmm: dt.datetime.fromisoformat(f"2027-01-13T{hhmm}").replace(tzinfo=ts.NY_TZ).astimezone(dt.timezone.utc)
+        self.assertEqual(ts.due_releases(ev, at("08:40")), [("2027-01-13", "CPI", 10)])   # 10 minutes after CPI
+        self.assertEqual(ts.due_releases(ev, at("09:02")), [("2027-01-13", "CPI", 30)])
+        self.assertEqual(ts.due_releases(ev, at("09:31")), [("2027-01-13", "CPI", 60)])
+        self.assertEqual(ts.due_releases(ev, at("08:50")), [])                            # between checks
+        self.assertEqual(ts.due_releases(ev, at("08:41"), {("2027-01-13", "CPI", 10)}), [])  # already done
+        self.assertEqual(ts.due_releases(ev, at("08:29")), [])                            # before the release
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

@@ -105,7 +105,7 @@ export function ECOView({ tick }) {
   // opened from a release on Macro › Overview: go straight to that indicator's full-size chart
   const [focus0] = useState(takeFocus);
   const live = isLive(), [sel0, setSel] = useState(focus0), [attempt, setAttempt] = useState(0), [big, setBig] = useState(!!focus0);
-  const st = useAsync(() => (live ? cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 3600e3, 120000) : null), [live, attempt]);
+  const st = useAsync(() => (live ? cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 600e3, 120000) : null), [live, attempt, Math.floor(Date.now() / 600e3)]); // re-checked every 10 minutes, so a page left open shows a new release (the server refreshes right after it)
   const series = useMemo(() => {
     if (!st.data) return null;
     return Object.fromEntries(ECO.map((def) => { const s = st.data.series[def.id]; return [def.id, s ? transform(def, s.dates, s.values) : null]; }));

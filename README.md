@@ -92,6 +92,10 @@ programs and doesn't have that problem. It needs a free key:
 On the hosted version, add `FRED_API_KEY` under the service's **Environment** settings on Render.
 The key never appears in logs or in anything sent to the browser.
 
+With a key the Economy tab also stays fresher: the data is refreshed every hour (instead of every
+6), and again 10, 30 and 60 minutes after each scheduled CPI, jobs, PCE and GDP release, so a new
+number shows the same morning. An open page re-checks every 10 minutes.
+
 ## Live version vs running it locally
 
 The [live version](https://bloombergterminal.onrender.com) runs the same code on Render's free plan,

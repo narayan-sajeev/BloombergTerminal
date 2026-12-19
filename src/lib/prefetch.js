@@ -54,7 +54,7 @@ export function prefetchScreens() {
     ...histories('sect', [...SECTOR_ETFS.map((x) => x[0]), BENCH]),
     // MACRO
     ...histories('movw', monitorSyms('MOVW')),
-    ['fred', () => cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 3600e3, 120000)],
+    ['fred', () => cachedApi('/api/fred?ids=' + ECO.map((e) => e.id).join(','), 600e3, 120000)],
     ...histories('fx', monitorSyms('WCRS')),
     ...histories('cmdty', monitorSyms('CMDTY')),
     ...histories('crypto', monitorSyms('CRYPTO')),

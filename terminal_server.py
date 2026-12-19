@@ -188,7 +188,9 @@ class Cache:
     def get(self, key, ttl, loader, disk=True, quiet=False):
         # the background refresher (refresh_loop) treats anything past 3/4 of its lifetime as due, so
         # slow data is renewed before it expires; visitors still see the current copy meanwhile
-        if getattr(_REFRESH, "on", False):
+        if getattr(_REFRESH, "force", False):
+            ttl = 0  # a forced refresh (e.g. right after an economic release)
+        elif getattr(_REFRESH, "on", False):
             ttl = ttl * 0.75
         with self.lock:
             hit = self.mem.get(key)
@@ -1573,7 +1575,9 @@ def fred(ids):
         if not out:
             raise Upstream("FRED unavailable: " + next(iter(errors.values()), "no data"))
         return {"series": out, "errors": errors, "source": "FRED, Federal Reserve Bank of St. Louis"}
-    return CACHE.get(("fred", ",".join(ids)), 6 * 3600, load)
+    # with the official API a refresh is cheap (14 requests against a 120-a-minute limit), so new releases
+    # show within the hour; the download pages are slow and bot-protected, so they're spared (6 hours)
+    return CACHE.get(("fred", ",".join(ids)), 3600 if fred_api_key() else 6 * 3600, load)
 
 
 # --------------------------------------------------------------------------- SEC EDGAR
@@ -2937,6 +2941,56 @@ def refresh_loop():
             _REFRESH.on = False
 
 
+try:
+    from zoneinfo import ZoneInfo
+    NY_TZ = ZoneInfo("America/New_York")
+except Exception:  # noqa: BLE001 - no time-zone database (some Windows installs): Eastern Standard Time
+    NY_TZ = dt.timezone(dt.timedelta(hours=-5))
+RELEASE_KINDS = {"CPI", "JOBS", "PCE", "GDP"}  # releases that change the Economy tab's numbers
+RELEASE_CHECKS = (10, 30, 60)  # minutes after a release to fetch again (FRED posts most within the hour)
+
+
+def due_releases(events, now, done=()):
+    """(date, kind, minutes) checks that are due at `now` (UTC): a release of a watched kind that
+    happened between m and m+5 minutes ago, for each m in RELEASE_CHECKS, not done yet."""
+    out = []
+    for e in events:
+        if e.get("kind") not in RELEASE_KINDS:
+            continue
+        try:  # release times are New York time
+            local = dt.datetime.fromisoformat(f"{e['date']}T{e['time']}").replace(tzinfo=NY_TZ)
+        except (KeyError, ValueError):
+            continue
+        mins = (now - local.astimezone(dt.timezone.utc)).total_seconds() / 60
+        out += [(e["date"], e["kind"], m) for m in RELEASE_CHECKS if m <= mins < m + 5 and (e["date"], e["kind"], m) not in done]
+    return out
+
+
+def release_watch():
+    """With a FRED API key: fetch the Economy tab's series again 10, 30 and 60 minutes after each
+    scheduled CPI, jobs, PCE and GDP release (times from the release calendar), so new numbers show
+    the same morning instead of whenever the hourly refresh comes round."""
+    done = set()
+    while True:
+        time.sleep(60)
+        if not fred_api_key():
+            continue
+        try:
+            events = (calendar() or {}).get("events") or []
+        except Exception:  # noqa: BLE001 - no calendar, nothing to watch for
+            continue
+        for key in due_releases(events, dt.datetime.now(dt.timezone.utc), done):
+            done.add(key)
+            _REFRESH.force = True
+            try:
+                fred(ECO_IDS)
+                log(f"economic data refreshed {key[2]} min after the {key[1]} release")
+            except Exception as ex:  # noqa: BLE001 - the next check tries again
+                log(f"refresh after the {key[1]} release failed ({str(ex)[:100]})")
+            finally:
+                _REFRESH.force = False
+
+
 def warm_caches():
     """Start the slow upstream fetches the moment the server starts, before any page asks: measured cold,
     FRED takes 5-25 s, the release calendar 2 s and the screener's fundamentals minutes, while
@@ -2960,6 +3014,7 @@ def warm_caches():
             run("screener fundamentals", screen)
     threading.Thread(target=after_universe, daemon=True).start()
     threading.Thread(target=refresh_loop, daemon=True).start()
+    threading.Thread(target=release_watch, daemon=True).start()
 
 
 def clear_screen():
