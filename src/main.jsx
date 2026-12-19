@@ -562,7 +562,7 @@ function NewsExcerpt({ it }) {
     <>
       {summary.map((p, i) => <p key={i}>{p}</p>)}
       {url && st.loading && <p className="mut"><span className="blink">■</span> LOADING PREVIEW…</p>}
-      {url && st.err && <p className="mut" title={String(st.err)}>No preview: the publisher’s page couldn’t be read (often a paywall). The full story is one click away.</p>}
+      {url && (st.err || (st.data && st.data.blocked)) && <p className="mut" title={st.err ? String(st.err) : 'This publisher blocks automated reading'}>No preview: the publisher’s page couldn’t be read (often a paywall). The full story is one click away.</p>}
     </>
   );
 }

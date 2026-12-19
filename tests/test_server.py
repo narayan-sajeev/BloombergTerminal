@@ -307,6 +307,26 @@ class FredBackoff(unittest.TestCase):
             ts._FRED.clear(); ts._FRED.update(orig[1])
 
 
+class ArticleRefusals(unittest.TestCase):
+    def test_refusing_site_is_asked_once(self):
+        calls, orig = [], (ts.http_get, ts.CACHE, dict(ts.BLOCKED_SITES))
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        def refused(url, *a, **k):
+            calls.append(url)
+            raise ts.Upstream("HTTP 403 from www.example-news.com")
+        ts.http_get = refused
+        a, b = "https://www.example-news.com/story-1", "https://www.example-news.com/story-2"
+        ts.NEWS_LINKS.update([a, b])
+        try:
+            self.assertTrue(ts.article(a)["blocked"])
+            self.assertTrue(ts.article(a)["blocked"])   # same story again: remembered
+            self.assertTrue(ts.article(b)["blocked"])   # another story from the same site: not asked
+            self.assertEqual(len(calls), 1)
+        finally:
+            ts.http_get, ts.CACHE = orig[0], orig[1]
+            ts.BLOCKED_SITES.clear(); ts.BLOCKED_SITES.update(orig[2])
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

@@ -916,16 +916,31 @@ def article_excerpt(page):
     return out
 
 
+BLOCKED_SITES = {}  # publisher -> until when it's left alone (it refused automated reading)
+
+
 def article(url):
+    """The opening paragraphs of a news story. Publishers that refuse automated reading (401/403,
+    or a page with no readable text) are remembered for a day, the story and the whole site, so
+    the preview falls straight back to the feed's summary without asking again."""
     if url not in NEWS_LINKS:
         raise ValueError("only links from the news feed can be previewed")
+    site = urllib.parse.urlsplit(url).netloc.replace("www.", "")
+    if BLOCKED_SITES.get(site, 0) > time.time():
+        return {"url": url, "paras": [], "site": site, "blocked": True}
 
     def load():
-        page = http_get(url, {"Accept": "text/html,application/xhtml+xml"}, timeout=15, tries=1).decode("utf-8", "replace")
+        try:
+            page = http_get(url, {"Accept": "text/html,application/xhtml+xml"}, timeout=15, tries=1).decode("utf-8", "replace")
+        except (Upstream, NotFound) as e:
+            if re.search(r"HTTP (401|403)\b", str(e)):
+                BLOCKED_SITES[site] = time.time() + 86400
+                log(f"news previews: {site} refuses automated reading; using feed summaries for its stories today")
+                return {"url": url, "paras": [], "site": site, "blocked": True}
+            raise
         paras = article_excerpt(page)
-        if not paras:
-            raise NotFound("no readable text (the publisher may need a subscription or block automated reading)")
-        return {"url": url, "paras": paras, "site": urllib.parse.urlsplit(url).netloc.replace("www.", "")}
+        # no readable text (a subscription page or a script-built page): remembered too, as an empty preview
+        return {"url": url, "paras": paras, "site": site, "blocked": not paras}
     return CACHE.get(("article", url), 86400, load, disk=False)
 
 
