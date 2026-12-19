@@ -39,7 +39,7 @@ function eventMarks(all, win, ev, earn) {
   if (!win.length) return [];
   const t0 = win[0].t.slice(0, 10), t1 = win[win.length - 1].t.slice(0, 10), out = [];
   const add = (d, o) => { if (d >= t0 && d <= t1) out.push({ i: firstOnOrAfter(win, d), d, ...o }); };
-  const divs = (ev && ev.div) || [];
+  const divs = ((ev && ev.div) || []).filter((d) => Number.isFinite(d.amt));
   divs.forEach((x, n) => {
     // payments in the 350 days up to this one = payments a year (a slightly short window so a quarterly payer counts 4, not 5)
     const yrAgo = new Date(Date.parse(x.t) - 350 * 864e5).toISOString().slice(0, 10), per = divs.filter((y) => y.t > yrAgo && y.t <= x.t).length;

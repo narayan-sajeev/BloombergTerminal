@@ -243,7 +243,8 @@ export function DVDView({ sym, embedded = false }) {
   const ev = S.events[sym];
   if (!isLive()) return embedded ? null : NEEDS_SERVER('DVD');
   if (!ev || (embedded && !(ev.div && ev.div.length))) return embedded ? null : <Empty msg={`No dividend data for ${sym}.`} />;
-  const divs = ev.div || [], splits = ev.split || [], last = quote(sym);
+  // a dividend record without an amount (rare, from Yahoo) is skipped rather than breaking the view
+  const divs = (ev.div || []).filter((d) => Number.isFinite(d.amt)), splits = ev.split || [], last = quote(sym);
   const byYear = {};
   divs.forEach((d) => { const y = d.t.slice(0, 4); byYear[y] = byYear[y] || { n: 0, amt: 0 }; byYear[y].n++; byYear[y].amt += d.amt; });
   const years = Object.keys(byYear).sort(), thisYear = String(new Date().getFullYear());

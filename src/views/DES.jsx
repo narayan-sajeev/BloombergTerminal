@@ -48,13 +48,14 @@ export function DESView({ sym, tick, onCmd }) {
   }
   const prof = m.type === 'EQUITY' ? [
     ['GICS SECTOR', u ? u.sector : '—', '', 'From the S&P 500 constituent list'],
-    u ? ['S&P 500 WEIGHT', `${u.weight.toFixed(2)}% (#${u.rank})`] : ['S&P 500', 'not a member'],
+    // some constituent sources list members without weights: still say it's a member
+    u ? (Number.isFinite(u.weight) ? ['S&P 500 WEIGHT', `${u.weight.toFixed(2)}%${u.rank ? ` (#${u.rank})` : ''}`] : ['S&P 500', 'member']) : ['S&P 500', 'not a member'],
     ['INDUSTRY (SEC SIC)', P && P.sic ? P.sic : '—'], ['HEADQUARTERS', P && P.city ? `${P.city}, ${P.state || ''}` : '—'],
     ['FISCAL YEAR END', P && P.fye ? `${P.fye.slice(0, 2)}/${P.fye.slice(2)}` : '—'], ['SHARES OUT', f && f.sharesOut ? fbig(f.sharesOut) : '—'],
     ['EXCHANGE', m.exch || '—'],
   ] : [['NAME', m.name], ['TYPE', m.type]];
   const trading = [
-    ['AVG VOLUME (30D)', st.avgV ? fbig(st.avgV) : 'n/a'], ['REALIZED VOL (20D)', st.rv.toFixed(1) + '%'],
+    ['AVG VOLUME (30D)', st.avgV ? fbig(st.avgV) : 'n/a'], ['REALIZED VOL (20D)', Number.isFinite(st.rv) ? st.rv.toFixed(1) + '%' : '—'],
     [`BETA vs ${BENCH} (2Y)`, beta == null ? '—' : beta.toFixed(2), '', 'Daily returns over the last two years'], ['HISTORY', `${b[0].t} → ${b[b.length - 1].t}`],
   ];
   const ab = pr && pr.about, longDesc = ab && ab.summary ? ab.summary.split('. ').slice(0, 3).join('. ').replace(/\.?$/, '.') : null;

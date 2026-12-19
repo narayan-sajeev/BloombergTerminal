@@ -315,6 +315,21 @@ select.inp{height:20px;color:var(--yl)}
   .seg>.btn{flex:none}
   .mo-cards{grid-template-columns:minmax(0,1fr)}
   .btn.cmp-cta span{display:none}
+  /* touch: everything tappable at least ~30px tall, and text boxes at 16px so iPhone Safari doesn't zoom the page on focus */
+  .t th.click{padding-top:8px;padding-bottom:8px}
+  .inp,select.inp,input.inp,.cmp-add{font-size:16px;height:32px}
+  .flt{gap:4px}
+  .mo-h.click{padding:8px 0;margin:-8px 0 0}
+  td .click.dim{display:inline-block;padding:7px 4px}
+  .cmp-chip{padding:4px 2px 4px 8px}
+  .cmp-chip b{padding:4px 0}
+  .cmp-x{min-width:28px;min-height:28px;font-size:16px}
+  .cmp-add{width:140px}
+  .sub .click{padding:7px 0}
+  .t tbody tr.click td{height:30px}
+  .hrow{display:block;padding:6px 0;border-bottom:1px solid #222}
+  .hrow td{display:block;width:auto !important;height:auto !important;padding:1px 8px;border:0;text-align:left}
+  .hrow td.w{color:var(--yl)}
   .mo-tenors{gap:12px}
   .mo-curve{grid-template-columns:minmax(0,1fr) auto}
   .mo-curve>.mo-shape{width:110px}
@@ -346,6 +361,9 @@ select.inp{height:20px;color:var(--yl)}
 .offline .btn{height:28px;padding:0 16px;margin-top:6px}
 /* Screener: the columns that define the selected preset */
 .t th.scr-hot{color:var(--yl);border-bottom:1px solid var(--yl)}
+/* help screen rows: command | what it does | example (stacked on phones) */
+.hrow td{white-space:normal}.hrow td:first-child{width:280px}
+
 /* the security header's COMPARE button: the one amber-outlined action, so it reads as the main way in */
 .btn.cmp-cta{border-color:var(--am);color:var(--am);font-weight:700;background:#1a1206;padding:0 9px}
 .btn.cmp-cta span{color:#c9a46a;font-weight:400}

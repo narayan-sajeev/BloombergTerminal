@@ -591,7 +591,7 @@ function Modal({ modal, close, run }) {
 }
 
 function Help({ go }) {
-  const row = (f) => <tr key={f[0]} className="click" onClick={() => go(f[3])} title={`Run: ${f[3]}`}><td className="l amb" style={{ width: 280, whiteSpace: 'normal' }}>{f[1]}</td><td className="l dim" style={{ whiteSpace: 'normal' }}>{f[2]}</td><td className="w">{f[3]}</td></tr>;
+  const row = (f) => <tr key={f[0]} className="click hrow" onClick={() => go(f[3])} title={`Run: ${f[3]}`}><td className="l amb">{f[1]}</td><td className="l dim">{f[2]}</td><td className="w">{f[3]}</td></tr>;
   return (
     <>
       <p><b className="amb">Type any ticker</b> and press Enter to open it, or use the buttons at the top: the current security, MARKETS (stocks), MACRO (rates, currencies, commodities, crypto, economy) and ETFS. COMPARE opens from the amber ⇄ COMPARE button on a security, from ticked rows on ETFS, or with COMP VOO QQQ. Each screen has tabs. Click any row in a table to open that security.</p>
