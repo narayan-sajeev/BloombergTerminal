@@ -412,17 +412,35 @@ def meta_out(m):
             "volume": m.get("regularMarketVolume"), "tz": m.get("exchangeTimezoneName")}
 
 
+INCOMPLETE = {}  # symbol -> until when Yahoo's broken history for it isn't asked for again
+
+
 def history(sym, rng="10y"):
+    if INCOMPLETE.get(sym, 0) > time.time():
+        raise Upstream(f"Yahoo's history for {sym} is incomplete right now; retrying after " + time.strftime("%H:%M", time.localtime(INCOMPLETE[sym])))
+
     def load():
         res = yahoo_chart(sym, rng, "1d")
         bars, mo = to_bars(res), meta_out(res.get("meta") or {})
         if not bars:
             raise NotFound(f"No price history for {sym}")
         first_trade = (res.get("meta") or {}).get("firstTradeDate")
-        if rng in ("10y", "max") and len(bars) < 5 and isinstance(first_trade, (int, float)) and time.time() - first_trade > 30 * 86400:
-            # e.g. a futures contract that has traded for decades coming back with one bar: Yahoo sent an
-            # incomplete answer; fail (and so don't cache it) so the next request tries again
-            raise Upstream(f"Yahoo returned an incomplete history for {sym} ({len(bars)} bars); will retry")
+        broken = lambda b: len(b) < 5 and isinstance(first_trade, (int, float)) and time.time() - first_trade > 30 * 86400
+        if rng == "10y" and broken(bars):
+            # e.g. a futures contract that has traded for decades coming back with one bar (often around a
+            # contract roll): Yahoo's full history is sometimes intact, so try that and keep the last 10 years
+            try:
+                res2 = yahoo_chart(sym, "max", "1d")
+                bars2 = to_bars(res2)
+                if not broken(bars2):
+                    cut = (dt.date.today() - dt.timedelta(days=3653)).isoformat()
+                    res, bars, mo = res2, [b for b in bars2 if b["t"] >= cut], meta_out(res2.get("meta") or {})
+            except (Upstream, NotFound):
+                pass
+        if rng in ("10y", "max") and broken(bars):
+            # still incomplete: don't cache it, and don't ask Yahoo again for 15 minutes
+            INCOMPLETE[sym] = time.time() + 900
+            raise Upstream(f"Yahoo returned an incomplete history for {sym} ({len(bars)} bars); retrying in 15 minutes")
         p = mo["price"]
         if p and mo["date"]:
             last = bars[-1]

@@ -357,6 +357,31 @@ class FredApi(unittest.TestCase):
             del os.environ["FRED_API_KEY"]
 
 
+class IncompleteHistory(unittest.TestCase):
+    def _res(self, n):
+        ts0 = 1797600000 - n * 86400
+        return {"meta": {"regularMarketPrice": 1, "regularMarketTime": 1797600000, "gmtoffset": 0, "firstTradeDate": 900000000},
+                "timestamp": [ts0 + i * 86400 for i in range(n)], "indicators": {"quote": [{k: [1.0] * n for k in ("open", "high", "low", "close")} | {"volume": [0] * n}]}}
+
+    def test_falls_back_to_full_history_then_backs_off(self):
+        orig = (ts.yahoo_chart, ts.CACHE, dict(ts.INCOMPLETE))
+        ts.CACHE = ts.Cache(Path(tempfile.mkdtemp()))
+        calls = []
+        try:
+            ts.yahoo_chart = lambda sym, rng, iv: calls.append(rng) or (self._res(1) if rng == "10y" else self._res(400))
+            self.assertGreaterEqual(len(ts.history("CC=F")["bars"]), 400)  # rescued from the full history (plus today's live bar)
+            calls.clear()
+            ts.yahoo_chart = lambda sym, rng, iv: calls.append(rng) or self._res(1)
+            with self.assertRaises(ts.Upstream):
+                ts.history("KC=F")
+            with self.assertRaises(ts.Upstream):
+                ts.history("KC=F")
+            self.assertEqual(calls, ["10y", "max"])  # the second request didn't go to Yahoo at all
+        finally:
+            ts.yahoo_chart, ts.CACHE = orig[0], orig[1]
+            ts.INCOMPLETE.clear(); ts.INCOMPLETE.update(orig[2])
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))
