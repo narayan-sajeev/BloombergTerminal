@@ -124,6 +124,12 @@ The browser can't call these sites directly because they don't send CORS headers
 fetches them. Results are cached in memory and on disk. If a source is down, the last good copy is
 served and marked stale.
 
+Yahoo Finance's data is intended for personal use, so showing it on a public site is a gray area
+under its terms, as it is for every free Yahoo-based project. This one is non-commercial and
+credits its sources; a commercial version would need a licensed data provider. On the hosted
+version, each visitor's requests are capped (generously; a normal visit never comes close) so no one
+can make the server hammer Yahoo or SEC and get it blocked for everyone.
+
 ## How it works
 
 Type any ticker and press Enter: a stock, ETF, index, currency (`EURUSD`), commodity (`GOLD`, `WTI`)

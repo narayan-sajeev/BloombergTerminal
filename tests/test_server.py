@@ -273,6 +273,20 @@ class MarketHours(unittest.TestCase):
             ts.yahoo_chart, ts.CACHE = orig
 
 
+class VisitorLimitsTest(unittest.TestCase):
+    def test_normal_visit_passes_scraper_is_slowed(self):
+        lim, t = ts.VisitorLimits(), 1000.0
+        # a normal startup: ~150 requests over a minute touching ~100 symbols, then quote polling
+        for i in range(150):
+            self.assertTrue(lim.allow("1.1.1.1", [f"S{i % 100}"], now=t + i * 0.4))
+        # a scraper asking for thousands of new tickers as fast as it can
+        ok = sum(lim.allow("2.2.2.2", [f"T{i}"], now=t + i * 0.01) for i in range(3000))
+        self.assertLessEqual(ok, 620)  # the 600 allowance plus a little refill, not 3,000
+        # other visitors are unaffected, and the scraper recovers slowly
+        self.assertTrue(lim.allow("3.3.3.3", ["AAPL"], now=t + 31))
+        self.assertTrue(lim.allow("2.2.2.2", ["NEW1"], now=t + 60))
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))

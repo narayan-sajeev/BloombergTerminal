@@ -2623,6 +2623,49 @@ ICONS = {"/favicon.ico": (FAVICON_ICO, "image/x-icon"), "/apple-touch-icon.png":
 
 
 # --------------------------------------------------------------------------- HTTP server
+# --------------------------------------------------------------------------- visitor limits (hosted)
+class VisitorLimits:
+    """Keeps one visitor from making the public server hammer Yahoo and SEC (which would get the
+    server's address throttled or blocked for everyone). Two allowances per address, each a bucket
+    that refills over time: all API requests (600, then 5 a second), and symbols the visitor hasn't
+    asked about before (600, then one every 2 seconds), which is what makes the server fetch
+    something new. A normal visit (the startup preload touches roughly 250 symbols across the
+    watchlist, Markets, Macro and the ETF screen) stays well inside both."""
+
+    def __init__(self, req=(600, 5.0), syms=(600, 0.5)):
+        self.req, self.syms, self.lock, self.v = req, syms, threading.Lock(), {}
+
+    @staticmethod
+    def _take(bucket, cap, rate, now, n=1):
+        level = min(cap, bucket[0] + (now - bucket[1]) * rate)
+        if level < n:
+            bucket[0], bucket[1] = level, now
+            return False
+        bucket[0], bucket[1] = level - n, now
+        return True
+
+    def allow(self, ip, symbols=(), now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            v = self.v.get(ip)
+            if v is None:
+                if len(self.v) > 5000:  # forget visitors idle for an hour
+                    for k in [k for k, x in self.v.items() if now - x["seen"] > 3600]:
+                        del self.v[k]
+                v = self.v[ip] = {"req": [self.req[0], now], "sym": [self.syms[0], now], "known": set(), "seen": now}
+            v["seen"] = now
+            if not self._take(v["req"], *self.req, now):
+                return False
+            new = [x for x in symbols if x not in v["known"]]
+            if new and not self._take(v["sym"], *self.syms, now, len(new)):
+                return False
+            v["known"].update(new)
+            return True
+
+
+LIMITS = VisitorLimits()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"MarketTerminal/{VERSION}"
     # keep connections open between requests (every response sends Content-Length), so the page's
@@ -2676,6 +2719,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": f"market-terminal.html not found next to {Path(__file__).name}"})
         if not path.startswith("/api/"):
             return self.send(404, {"error": "not found"})
+        if HOSTED and path != "/api/health":
+            # behind Render's proxy the visitor's address is the first one in X-Forwarded-For
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+            asked = [x for k in ("sym", "syms", "ids") for x in (qs.get(k) or "").upper().split(",") if x]
+            if not LIMITS.allow(ip, asked[:200]):
+                return self.send(429, {"error": "Too many requests from your address; wait a minute and reload."})
 
         def sym(k="sym"):
             s = (qs.get(k) or "").strip().upper()
