@@ -22,6 +22,7 @@ last good copy is served and marked stale.
 
 Environment variables
   SEC_USER_AGENT="Your Name you@email.com"   SEC asks automated clients to identify themselves
+  FRED_API_KEY=abcd1234…                     optional free key: economic data from FRED's official API
   TERMINAL_PORT=8765                         first port to try (the next 9 are tried if busy)
   MT_HOME=~/.market-terminal                 where the disk cache lives
   HOST=0.0.0.0                               listen on every network interface (for hosting online;
@@ -1356,6 +1357,7 @@ def _cfg_set(key, val):
 # with the connection type that worked last time; Python is the fallback without curl. Starting in
 # curl mode also skips the one-group probe, so all the series requests go out at once.
 import shutil as _shutil
+_FRED["pause_until"] = float(_cfg_get("fred_pause_until") or 0)  # a pause from before a restart still holds
 _saved = _cfg_get("fred_curl_variant")
 if _saved or _shutil.which("curl"):
     _FRED.update(curl=True, variant=_saved or "HTTP/1.1, curl identity")
@@ -1396,6 +1398,7 @@ def fred_get(url):
                 with _FRED["lock"]:
                     if time.time() >= _FRED.get("pause_until", 0):
                         _FRED["pause_until"] = time.time() + FRED_PAUSE
+                        _cfg_set("fred_pause_until", _FRED["pause_until"])  # a restart keeps the pause
                         log(f"FRED refused a request (HTTP 403); leaving it alone for {FRED_PAUSE // 60} minutes and serving the last good copy")
                 raise FredRefused("FRED refused the request (HTTP 403)")
             continue
@@ -1415,6 +1418,35 @@ def fred_get(url):
     except (Upstream, NotFound) as e:
         errs.append(f"python: {e}")
     raise Upstream("FRED refused every connection type (" + "; ".join(errs) + ")")
+
+
+def fred_api_key():
+    """A free FRED API key, from FRED_API_KEY or "fred_api_key" in config.json; None to use the
+    download pages instead."""
+    k = os.environ.get("FRED_API_KEY", "").strip() or (_cfg_get("fred_api_key") or "").strip()
+    return k if re.fullmatch(r"[0-9a-fA-F]{32}", k) else None
+
+
+def fred_api_one(sid, key):
+    """One series from FRED's official API (made for programs: no bot protection, 120 requests a
+    minute). Missing observations ('.') are skipped."""
+    url = "https://api.stlouisfed.org/fred/series/observations?" + urllib.parse.urlencode(
+        {"series_id": sid, "api_key": key, "file_type": "json", "observation_start": fred_start()})
+    try:
+        j = json.loads(http_get(url, {"Accept": "application/json"}, timeout=20, tries=2).decode("utf-8"))
+    except (Upstream, NotFound) as e:
+        raise Upstream(f"{sid}: FRED API: {str(e).replace(key, '…')}")  # never log the key
+    dates, vals = [], []
+    for o in j.get("observations") or []:
+        v = o.get("value")
+        if v not in (None, "", "."):
+            try:
+                vals.append(float(v)); dates.append(o["date"])
+            except (TypeError, ValueError, KeyError):
+                pass
+    if not dates:
+        raise NotFound(f"{sid}: FRED API returned no observations")
+    return {"id": sid, "dates": dates, "values": vals}
 
 
 def fred_start():
@@ -1453,9 +1485,22 @@ FRED_FREQ = {"DFF": "d", "T10Y2Y": "d", "DFII10": "d", "T10YIE": "d", "ICSA": "w
 
 
 def fred(ids):
-    """One fredgraph request per frequency group; anything still missing is fetched one at a time."""
+    """With a FRED API key: every series from the official API, four at a time. Without one: the
+    public download pages (one fredgraph request per frequency group, or one per series via curl)."""
     def load():
         start, out, errors = fred_start(), {}, {}
+        key = fred_api_key()
+        if key:
+            t1 = time.time()
+            for sid, f in [(sid, FREDPOOL.submit(fred_api_one, sid, key)) for sid in ids]:
+                try:
+                    out[sid] = f.result()
+                except (Upstream, NotFound) as e:
+                    errors[sid] = str(e)
+            log(f"FRED API: {len(out)}/{len(ids)} series in {time.time() - t1:.1f}s")
+            if not out:
+                raise Upstream("FRED API unavailable: " + "; ".join(f"{k}: {v}" for k, v in list(errors.items())[:3]))
+            return {"series": out, "errors": errors, "source": "FRED API (St. Louis Fed)"}
         groups = {}
         for i in ids:
             groups.setdefault(FRED_FREQ.get(i, "?" + i), []).append(i)
@@ -2936,6 +2981,7 @@ def main():
         log(f"SEC EDGAR identity: {SEC_UA}  (from {how}; change it in {CONFIG_FILE} or with SEC_USER_AGENT)")
     else:
         log('SEC EDGAR needs a name and email: run with SEC_USER_AGENT="Your Name you@email.com" so FA, CF and INS work.')
+    log("FRED: official API (key set)" if fred_api_key() else "FRED: public download pages (set FRED_API_KEY, or fred_api_key in config.json, to use the official API)")
     if NO_SCREENER_JOB:
         log("Screener background download is off (hosted or NO_SCREENER_JOB set); fundamentals come from "
             + (snapshot_url() or "nowhere: set SCREENER_DATA_URL"))

@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import threading
+import json
 import unittest
 import re
 import time
@@ -325,6 +326,35 @@ class ArticleRefusals(unittest.TestCase):
         finally:
             ts.http_get, ts.CACHE = orig[0], orig[1]
             ts.BLOCKED_SITES.clear(); ts.BLOCKED_SITES.update(orig[2])
+
+
+class FredApi(unittest.TestCase):
+    def test_official_api_parsing_and_key_never_logged(self):
+        key = "0123456789abcdef0123456789abcdef"
+        orig = ts.http_get
+        ts.http_get = lambda url, *a, **k: json.dumps({"observations": [{"date": "2026-10-01", "value": "4.1"}, {"date": "2026-11-01", "value": "."},
+                                                                          {"date": "2026-12-01", "value": "4.0"}]}).encode()
+        try:
+            r = ts.fred_api_one("UNRATE", key)
+            self.assertEqual(r["dates"], ["2026-10-01", "2026-12-01"])  # '.' (missing) skipped
+            self.assertEqual(r["values"], [4.1, 4.0])
+            def fail(url, *a, **k):
+                raise ts.Upstream("HTTP 500 from api.stlouisfed.org " + url)
+            ts.http_get = fail
+            with self.assertRaises(ts.Upstream) as cm:
+                ts.fred_api_one("UNRATE", key)
+            self.assertNotIn(key, str(cm.exception))
+        finally:
+            ts.http_get = orig
+
+    def test_key_format(self):
+        os.environ["FRED_API_KEY"] = "not-a-key"
+        try:
+            self.assertIsNone(ts.fred_api_key())
+            os.environ["FRED_API_KEY"] = "0123456789abcdef0123456789abcdef"
+            self.assertEqual(ts.fred_api_key(), "0123456789abcdef0123456789abcdef")
+        finally:
+            del os.environ["FRED_API_KEY"]
 
 
 class CacheBehaviour(unittest.TestCase):

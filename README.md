@@ -61,6 +61,7 @@ Optional settings, each set before starting the server:
 | Setting | What it does |
 |---|---|
 | `export SEC_USER_AGENT="Your Name you@email.com"` | The name and email the SEC asks automated clients to send (set up automatically otherwise; see below) |
+| `export FRED_API_KEY=your32characterkey` | Optional: economic data from FRED's official API instead of its download pages (see below) |
 | `export TERMINAL_PORT=8765` | The port to use; if it's busy, the script tries the next 9 |
 | `export MT_HOME=~/.market-terminal` | Where the disk cache and settings live |
 | `python3 terminal_server.py --no-browser` | Start without opening a browser tab |
@@ -75,6 +76,21 @@ Everything the terminal shows is live data; nothing is ever generated, estimated
 the data server isn't running (for example, `market-terminal.html` opened straight from disk) or it
 can't reach Yahoo Finance, the terminal shows a **NO LIVE DATA** screen explaining why, with a
 RETRY button, instead of anything that could be mistaken for real numbers.
+
+### Optional: a free FRED API key
+
+The Economy tab reads FRED's public download pages, which work without any setup but sit behind
+bot protection that can temporarily refuse automated requests. FRED's official API is built for
+programs and doesn't have that problem. It needs a free key:
+
+1. Create a free account at [fredaccount.stlouisfed.org](https://fredaccount.stlouisfed.org/apikeys)
+   and request an API key (a 32-character code).
+2. Add it to `~/.market-terminal/config.json` (the same file that holds your SEC identity) as
+   `"fred_api_key": "your key"`, or set `FRED_API_KEY` before starting the server.
+3. Restart the server. Its startup log says `FRED: official API (key set)`.
+
+On the hosted version, add `FRED_API_KEY` under the service's **Environment** settings on Render.
+The key never appears in logs or in anything sent to the browser.
 
 ## Live version vs running it locally
 
@@ -354,7 +370,7 @@ It writes `docs/screenshots/*.png` and `docs/demo.gif`; commit those so the READ
 | Live version takes about a minute to open | Normal: the server sleeps after 15 minutes without visitors and wakes on the next visit. |
 | Data looks old or marked stale | A source was unreachable and the cached copy was used. It's retried automatically; reload the page later. |
 | Quotes stop updating | Yahoo may be rate-limiting you. Quotes resume on their own; wait a minute or reload the page. |
-| Economy tab shows an old copy; the server log says FRED refused a request (HTTP 403) | FRED's bot protection has temporarily flagged your address (often after many requests in a short time, such as repeated cold-start tests). The server leaves FRED alone for 30 minutes, keeps serving the last good copy, then tries again on its own; usually it clears within an hour. |
+| Economy tab shows an old copy; the server log says FRED refused a request (HTTP 403) | FRED's bot protection has temporarily flagged your address (often after many requests in a short time, such as repeated cold-start tests). The server leaves FRED alone for 30 minutes (even across restarts), keeps serving the last good copy, then tries again on its own. If it keeps happening, add a free FRED API key (see Quick start); the official API isn't affected. |
 
 All data is for information only and is not investment advice.
 
