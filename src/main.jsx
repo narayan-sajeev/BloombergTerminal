@@ -25,6 +25,7 @@ import { MONView } from './views/Cross.jsx';
 import { MOVView, EARNView, useSP500 } from './views/Movers.jsx';
 import { prefetchScreens, prefetchSecurity } from './lib/prefetch.js';
 import { loadCalendar } from './lib/calendar.js';
+import { NEWTAB, openInNewTab, openUrlInNewTab } from './lib/newtab.js';
 
 const KEYS = { hist: 'mt.history', prefs: 'mt.prefs', watch: 'mt.watch' };
 /**
@@ -53,7 +54,9 @@ function hashFor(n) {
 }
 /** The command a link stands for (run through the normal command router), or null. */
 function commandForHash(h) {
-  const [a, b = ''] = (h || '').replace(/^#/, '').split('/').map((x) => decodeURIComponent(x).toUpperCase());
+  const raw = (h || '').replace(/^#/, '');
+  if (/^run\//i.test(raw)) return decodeURIComponent(raw.slice(4)) || null; // a ⌘-clicked command
+  const [a, b = ''] = raw.split('/').map((x) => decodeURIComponent(x).toUpperCase());
   if (!a) return null;
   if (a === 'MKTS' || a === 'MACRO') return b || a;
   if (a === 'ETF') return 'ETF ' + b;
@@ -347,6 +350,8 @@ function App() {
   };
 
   async function run(raw) {
+    // ⌘-clicked (e.g. COMPARE ▸ or a card heading): open the result in a new browser tab instead
+    if (NEWTAB.on && raw && !/^(HELP|EXPORT|WATCH)\b/i.test(String(raw).trim())) { openInNewTab(String(raw).trim()); return; }
     const P = parse(raw);
     if (!P) return;
     setHist((h) => { const nh = [...h.filter((x) => x !== P.raw), P.raw].slice(-80); lsSet(KEYS.hist, nh); return nh; });
@@ -464,21 +469,31 @@ function App() {
   };
   const runSearch = (s) => run(/^[A-Z]+$/.test(s) && parse(s) && parse(s).fn !== 'TICKER' ? s + ' US' : s);
 
-  const pick = (s, fn) => { ensure(s).then(() => run(fn ? `${fn} ${s}` : s)).catch((e) => err(`${s}: ${e.message}`)); };
+  const pick = (s, fn) => {
+    if (NEWTAB.on) { openInNewTab(fn ? `${fn} ${s}` : s); return; }
+    ensure(s).then(() => run(fn ? `${fn} ${s}` : s)).catch((e) => err(`${s}: ${e.message}`));
+  };
   const goScreen = (k) => {
+    if (NEWTAB.on) { openInNewTab(k === 'SEC' ? active : k === 'MKTS' ? codeOf(MKT_TABS, mktTab) || 'MKTS' : k === 'MACRO' ? codeOf(MACRO_TABS, macroTab) || 'MACRO' : k === 'ETF' ? 'ETF ' + etfTab : 'MKTS'); return; }
     if (k === 'COMP' && !comp) { run(ETF_INFO[active] ? `COMP ${active}` : `COMP ${active} ${BENCH}`); return; }
     setScreen(k); setPane(2);
   };
+
+  // tab switches, wrapped so a ⌘-click opens that tab in a new browser tab
+  const tabNav = (set, cmdFor) => (t) => (NEWTAB.on ? openInNewTab(cmdFor(t)) : set(t));
+  const setSecTabNav = tabNav(setSecTab, (t) => `${codeOf(SEC_TABS, t) || 'DES'} ${active}`);
+  const setMktTabNav = tabNav(setMktTab, (t) => codeOf(MKT_TABS, t) || 'MKTS');
+  const setMacroTabNav = tabNav(setMacroTab, (t) => codeOf(MACRO_TABS, t) || 'MACRO');
 
   // ---- workspace
   EXP.view = null;
   // MY LIST names, highlighted on MOVERS and EARNINGS
   const mine = useMemo(() => new Set(myList), [myList]);
   let vp;
-  if (screen === 'SEC') vp = <SecurityScreen sym={active} tab={secTab} setTab={setSecTab} tick={tick} tf={tf} setTf={setTf} gpOpt={gpOpt} setGpOpt={setGpOpt} onPick={pick} onCmd={run} watching={myList.includes(active)} />;
-  else if (screen === 'COMP' && comp) vp = <COMPView key={comp.id} syms={comp.syms} tab0={comp.tab0} note={comp.note} onPick={pick} tick={tick} onChange={(list, tab) => openComp(list, tab, undefined, 1)} />;
-  else if (screen === 'MKTS') vp = <MarketsScreen tabs={MKT_TABS} tab={mktTab} setTab={setMktTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
-  else if (screen === 'MACRO') vp = <MarketsScreen tabs={MACRO_TABS} tab={macroTab} setTab={setMacroTab} load={needSome} onPick={pick} tick={tick} mine={mine} />;
+  if (screen === 'SEC') vp = <SecurityScreen sym={active} tab={secTab} setTab={setSecTabNav} tick={tick} tf={tf} setTf={setTf} gpOpt={gpOpt} setGpOpt={setGpOpt} onPick={pick} onCmd={run} watching={myList.includes(active)} />;
+  else if (screen === 'COMP' && comp) vp = <COMPView key={comp.id} syms={comp.syms} tab0={comp.tab0} note={comp.note} onPick={pick} tick={tick} onChange={(list, tab) => (NEWTAB.on ? openInNewTab('COMP ' + list.join(' ')) : openComp(list, tab, undefined, 1))} />;
+  else if (screen === 'MKTS') vp = <MarketsScreen tabs={MKT_TABS} tab={mktTab} setTab={setMktTabNav} load={needSome} onPick={pick} tick={tick} mine={mine} />;
+  else if (screen === 'MACRO') vp = <MarketsScreen tabs={MACRO_TABS} tab={macroTab} setTab={setMacroTabNav} load={needSome} onPick={pick} tick={tick} mine={mine} />;
   else vp = <ETFView tab={etfTab} onPick={pick} onCmd={run} tick={tick} />;
   const scrBar = (
     <span className="scrbar">
@@ -524,7 +539,7 @@ function App() {
         </Pane>
         <Pane n={3} title="NEWS" cls="p-news" ctx={newsMode === 'MACRO' ? 'MARKETS' : active} act={pane === 3} onFocus={() => setPane(3)}
           right={<Seg opts={[['SYM', active.length > 8 ? 'TICKER' : active], ['MACRO', 'MARKETS']]} val={newsMode} set={setNewsMode} />}>
-          <NewsPane sym={active} mode={newsMode} tick={tick} onOpen={(it) => setModal({ type: 'news', it })} />
+          <NewsPane sym={active} mode={newsMode} tick={tick} onOpen={(it) => (NEWTAB.on && it.link ? openUrlInNewTab(it.link) : setModal({ type: 'news', it }))} />
         </Pane>
       </main>
       <footer className="bottom">
@@ -568,7 +583,7 @@ function NewsExcerpt({ it }) {
 }
 
 function Modal({ modal, close, run }) {
-  const go = (c) => { run(c); close(); };
+  const go = (c) => { if (NEWTAB.on) { openInNewTab(c); return; } run(c); close(); };
   return (
     <div className="modalbg" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal" role="dialog">
@@ -603,7 +618,7 @@ function Help({ go }) {
       <h3>LINKS</h3>
       <p>Every screen has its own address, so you can bookmark it or send it: the address bar always shows it (#AAPL/GP is Apple's chart, #MKTS/MOST the movers, #MACRO/ECO the economy) and LINK in the workspace header copies it.</p>
       <h3>KEYBOARD</h3>
-      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 reloads the page (you come back to the same screen) · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
+      <p>ESC or / focus the command line · ↑/↓ command history · TAB completes the first suggestion · F1 help · F2 markets · F3 macro · F4 ETFs · F5 reloads the page (you come back to the same screen) · ⌘-click (Ctrl-click) anything to open it in a new browser tab · a tab's number then Enter opens that tab · drag on a chart to measure, scroll sideways to pan (on a phone: drag one finger, pan with two). A ticker that shares its name with a command (EE, COMP…) opens with a market suffix: EE US.</p>
       <h3>DEFAULTS</h3>
       <p>The watchlist shows the U.S. headline indices and the VIX, today's biggest S&P 500 gainers and losers (click either heading for the full lists), and the main European and Asian indices; add your own tickers with WATCH ADD and they appear on top. Rates, currencies, commodities and crypto are on MACRO. The terminal reopens where you left off, on the same screen, tab and security (on a first visit, the largest company in the S&P 500). Comparisons, beta and relative returns use the S&P 500 ({BENCH}) as the benchmark.</p>
       <h3>ABOUT</h3>

@@ -249,6 +249,7 @@ A ticker that shares a name with a code (`EE`, `COMP`) opens with a market suffi
 | `↑` / `↓` | Command history (or move through the watchlist when it's focused) |
 | `TAB` | Complete the first suggestion |
 | A tab's number, then `Enter` | Open that tab of the current screen (tabs are numbered `1) OVERVIEW  2) CHART …`) |
+| `⌘`-click (Ctrl-click on Windows) | Open what you clicked in a new browser tab: a security, a table row, a tab, a screen, a Compare suggestion; on a headline, the publisher's story |
 | `F1`–`F4` | Help · Markets · Macro · ETFs (F5 is the browser's reload, which brings you back to the same screen) |
 | `◀` `▶`, `Alt+←` `Alt+→`, browser buttons or trackpad swipe | Back / forward through screens, securities and tabs |
 | Click and drag on a chart | Measure the change between two points: the range is highlighted and a label shows the change, % change (annualized over a year or more), and high/low on price charts |

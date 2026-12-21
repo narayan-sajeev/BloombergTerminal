@@ -2793,6 +2793,18 @@ class VisitorLimits:
 LIMITS = VisitorLimits()
 
 
+class QuietServer(ThreadingHTTPServer):
+    """The HTTP server, minus tracebacks for clients that simply hang up. Connections are kept open
+    between requests, so a browser closing an idle one (on reload, tab switch or sleep) is routine;
+    any other error is still printed in full."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"MarketTerminal/{VERSION}"
     # keep connections open between requests (every response sends Content-Length), so the page's
@@ -3043,7 +3055,7 @@ def main():
     tries = [PORT] if os.environ.get("PORT") else range(PORT, PORT + 10)
     for p in tries:
         try:
-            srv = ThreadingHTTPServer((HOST, p), Handler)
+            srv = QuietServer((HOST, p), Handler)
             port = p
             break
         except OSError:

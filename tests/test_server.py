@@ -394,6 +394,20 @@ class ReleaseWatch(unittest.TestCase):
         self.assertEqual(ts.due_releases(ev, at("08:29")), [])                            # before the release
 
 
+class QuietServerErrors(unittest.TestCase):
+    def test_client_hangups_are_silent_other_errors_are_not(self):
+        import io, contextlib
+        srv = ts.QuietServer.__new__(ts.QuietServer)  # handle_error only; no socket needed
+        for exc, loud in [(ConnectionResetError(54, "Connection reset by peer"), False), (BrokenPipeError(), False), (ValueError("real bug"), True)]:
+            buf = io.StringIO()
+            try:
+                raise exc
+            except Exception:
+                with contextlib.redirect_stderr(buf):
+                    ts.QuietServer.handle_error(srv, None, ("127.0.0.1", 1))
+            self.assertEqual(bool(buf.getvalue()), loud, type(exc).__name__)
+
+
 class CacheBehaviour(unittest.TestCase):
     def test_stale_copy_served_when_source_fails(self):
         c = ts.Cache(Path(tempfile.mkdtemp()))
